@@ -24,3 +24,17 @@ env/
 # Jupyter
 .ipynb_checkpoints/
 
+# Packaging
+*.egg-info/
+build/
+dist/
+
+# Model artifacts / experiment outputs
+checkpoints/
+runs/
+wandb/
+mlruns/
+*.pt
+*.pth
+*.ckpt
+*.onnx
