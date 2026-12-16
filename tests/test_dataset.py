@@ -52,3 +52,25 @@ def test_dataset_pads_crop_before_warping_to_avoid_border_reflection_artifacts(m
     assert item["I1"].shape == (1, patch_size, patch_size)
     assert item["u"].shape == (patch_size, patch_size)
     assert item["v"].shape == (patch_size, patch_size)
+
+def test_dataset_default_config_reproduces_v4_samples_exactly():
+    import hashlib
+    ds = SyntheticDICDataset(["AI_DIC/Referenz oben.tif"], patch_size=64, length=4,
+                             max_disp_px=30.0, length_scale_px=80.0, seed=3)
+    it = ds[2]
+    digest = hashlib.sha256(b"".join(it[k].numpy().tobytes() for k in ("I0", "I1", "u", "v"))).hexdigest()[:16]
+    assert digest == "a7122c34c9658a84"
+
+def test_dataset_forwards_synth_config(monkeypatch):
+    from aidic.synth import SynthConfig
+    seen = []
+    real = dataset_module.make_synthetic_pair
+
+    def spy(reference_crop, rng, **kwargs):
+        seen.append(kwargs.get("config"))
+        return real(reference_crop, rng, **kwargs)
+
+    monkeypatch.setattr(dataset_module, "make_synthetic_pair", spy)
+    cfg = SynthConfig.v5()
+    SyntheticDICDataset(REFS, patch_size=64, length=2, max_disp_px=20.0, seed=1, synth_config=cfg)[0]
+    assert seen == [cfg]
