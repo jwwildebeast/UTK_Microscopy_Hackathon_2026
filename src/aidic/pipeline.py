@@ -5,14 +5,26 @@ import numpy as np
 import torch
 
 from aidic.calibration import to_physical_displacement
+from aidic.device import DeviceLike, get_device
 from aidic.fallback import cnn_classical_confidence, fuse_with_classical_fallback
 from aidic.model import DisplacementNet
 from aidic.strain import displacement_to_strain, principal_strains, von_mises_strain
 
 
+def _resolve_device(model: DisplacementNet, device: DeviceLike) -> torch.device:
+    """``None`` means "wherever the model already lives"; anything else
+    (``"auto"``, ``"cuda"``, ``"mps"``, ``"cpu"``) goes through ``get_device``."""
+    if device is None:
+        try:
+            return next(model.parameters()).device
+        except StopIteration:
+            return torch.device("cpu")
+    return get_device(device)
+
+
 def process_frame(
     model: DisplacementNet,
-    device: str,
+    device: DeviceLike,
     reference_image: np.ndarray,
     current_image: np.ndarray,
     pixel_size: float | None = None,
@@ -21,7 +33,12 @@ def process_frame(
     subset: int = 64,
     search: int = 12,
 ) -> dict:
-    inputs = torch.from_numpy(np.stack([reference_image, current_image])).unsqueeze(0).float().to(device)
+    device = _resolve_device(model, device)
+    model.to(device)  # no-op if already there
+    # Cast to float32 on the host before transfer (MPS has no float64 support).
+    inputs = torch.from_numpy(
+        np.stack([reference_image, current_image]).astype(np.float32, copy=False)
+    ).unsqueeze(0).to(device)
 
     # runtime_ms is the task brief's "computation time per image": it must
     # cover everything this function does per frame, not just the CNN
@@ -30,8 +47,9 @@ def process_frame(
     start = time.perf_counter()
     with torch.no_grad():
         pred = model(inputs)
-    u = pred[0, 0].cpu().numpy()
-    v = pred[0, 1].cpu().numpy()
+    pred = pred.cpu()  # implicitly waits for async GPU work to finish
+    u = pred[0, 0].numpy()
+    v = pred[0, 1].numpy()
 
     confidence_result = cnn_classical_confidence(
         u, v, reference_image, current_image, step=step, subset=subset, search=search
@@ -61,7 +79,7 @@ def process_frame(
 
 def run_live_pipeline(
     model: DisplacementNet,
-    device: str,
+    device: DeviceLike,
     reference_image: np.ndarray,
     current_images: list[np.ndarray],
     pixel_size: float | None = None,
@@ -71,6 +89,8 @@ def run_live_pipeline(
     subset: int = 64,
     search: int = 12,
 ) -> list[dict]:
+    device = _resolve_device(model, device)  # resolve once, not per frame
+    model.to(device)
     results = []
     for i, current_image in enumerate(current_images):
         result = process_frame(

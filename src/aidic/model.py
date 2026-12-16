@@ -53,14 +53,22 @@ class DisplacementNet(nn.Module):
         return self.max_disp_px * torch.tanh(self.out_conv(y0))
 
 
-def load_checkpoint(checkpoint_path, device: str = "cpu") -> "DisplacementNet":
-    checkpoint = torch.load(checkpoint_path, map_location=device)
+def load_checkpoint(checkpoint_path, device="auto") -> "DisplacementNet":
+    """Load a checkpoint onto ``device`` (``"auto"`` = CUDA -> MPS -> CPU).
+
+    Loads to CPU first and then moves the model, so a checkpoint trained on
+    any backend (CUDA, MPS, CPU) loads on any other.
+    """
+    from aidic.device import get_device
+
+    device = get_device(device)
+    checkpoint = torch.load(checkpoint_path, map_location="cpu")
     model = DisplacementNet(
         base_channels=checkpoint["base_channels"],
         max_disp_px=checkpoint["max_disp_px"],
-    ).to(device)
+    )
     model.load_state_dict(checkpoint["model_state_dict"])
-    return model
+    return model.to(device)
 
 
 def displacement_loss(pred: torch.Tensor, target: torch.Tensor, smoothness_weight: float = 0.1) -> torch.Tensor:
