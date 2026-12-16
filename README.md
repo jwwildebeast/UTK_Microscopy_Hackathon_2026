@@ -16,6 +16,10 @@ Source file: `assets/Mic_Hack03_2026.pdf`
 
 Read the complete problem statement here: [AI_DIC/Task_Description_AI_DIC.pdf](AI_DIC/Task_Description_AI_DIC.pdf).
 
+## Quick Start
+
+New to this repo? See [`QUICKSTART.md`](QUICKSTART.md) for setup, running the provided notebooks, and trying the model on your own image pairs.
+
 ## Problem
 
 Classical Digital Image Correlation (DIC) computes sub-pixel displacement and strain fields between a reference and a loaded microscope image, but its per-point iterative optimization is too slow to run *during* a mechanical test. This project builds a faster alternative: given a reference image `I0` and a current image `I1`, estimate the dense displacement fields `u(x,y)`, `v(x,y)` and the strain fields `εxx, εyy, εxy` quickly enough to keep up with an in-progress test.
