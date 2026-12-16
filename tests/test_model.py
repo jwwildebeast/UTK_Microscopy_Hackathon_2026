@@ -1,5 +1,5 @@
 import torch
-from aidic.model import DisplacementNet, displacement_loss
+from aidic.model import DisplacementNet, displacement_loss, load_checkpoint
 
 def test_output_shape():
     model = DisplacementNet()
@@ -16,6 +16,29 @@ def test_loss_near_zero_when_pred_equals_constant_target():
     target = torch.zeros(1, 2, 32, 32)
     loss = displacement_loss(target, target)
     assert loss.item() < 1e-6
+
+def test_output_is_bounded_by_max_disp_px():
+    model = DisplacementNet(max_disp_px=20.0)
+    with torch.no_grad():
+        model.out_conv.weight.fill_(1e3)
+        model.out_conv.bias.fill_(1e3)
+    x = torch.rand(1, 2, 64, 64)
+    out = model(x)
+    assert torch.all(out.abs() <= 20.0 + 1e-4)
+
+
+def test_load_checkpoint_restores_max_disp_px_and_weights(tmp_path):
+    model = DisplacementNet(max_disp_px=17.0, base_channels=8)
+    ckpt_path = tmp_path / "model.pt"
+    torch.save(
+        {"model_state_dict": model.state_dict(), "max_disp_px": 17.0, "base_channels": 8},
+        ckpt_path,
+    )
+    loaded = load_checkpoint(ckpt_path, device="cpu")
+    assert loaded.max_disp_px == 17.0
+    x = torch.rand(1, 2, 32, 32)
+    assert torch.allclose(loaded(x), model(x))
+
 
 def test_tiny_overfit_reduces_loss():
     torch.manual_seed(0)

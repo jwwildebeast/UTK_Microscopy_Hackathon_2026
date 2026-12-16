@@ -31,15 +31,30 @@ class SyntheticDICDataset(Dataset):
         image = self.images[rng.integers(0, len(self.images))]
         h, w = image.shape
         ps = self.patch_size
-        top = int(rng.integers(0, h - ps + 1))
-        left = int(rng.integers(0, w - ps + 1))
-        crop = image[top : top + ps, left : left + ps]
+        # Crop with a margin beyond max_disp_px (covering the shear-band/crack
+        # additions on top of the clipped smooth field too) so every pixel
+        # warp_image samples for the final patch stays inside the cropped
+        # region. Without this, map_coordinates' boundary handling mirrors
+        # in fake content near the patch edges whenever a pixel's true
+        # source location falls outside the (unpadded) crop, and that
+        # mirrored content is then paired with a displacement label that
+        # does not describe it.
+        pad = int(np.ceil(self.max_disp_px)) + 8
+        padded = ps + 2 * pad
+        top = int(rng.integers(0, h - padded + 1))
+        left = int(rng.integers(0, w - padded + 1))
+        crop = image[top : top + padded, left : left + padded]
 
         sample = make_synthetic_pair(crop, rng, max_disp_px=self.max_disp_px, length_scale_px=self.length_scale_px)
 
+        i0 = sample["I0"][pad : pad + ps, pad : pad + ps]
+        i1 = sample["I1"][pad : pad + ps, pad : pad + ps]
+        u = sample["u"][pad : pad + ps, pad : pad + ps]
+        v = sample["v"][pad : pad + ps, pad : pad + ps]
+
         return {
-            "I0": torch.from_numpy(sample["I0"]).unsqueeze(0).float(),
-            "I1": torch.from_numpy(sample["I1"]).unsqueeze(0).float(),
-            "u": torch.from_numpy(sample["u"]).float(),
-            "v": torch.from_numpy(sample["v"]).float(),
+            "I0": torch.from_numpy(i0).unsqueeze(0).float(),
+            "I1": torch.from_numpy(i1).unsqueeze(0).float(),
+            "u": torch.from_numpy(u).float(),
+            "v": torch.from_numpy(v).float(),
         }

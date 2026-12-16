@@ -11,3 +11,39 @@ def test_run_benchmark_returns_expected_shape():
         assert method in result
         assert result[method]["epe_px"] >= 0.0
         assert result[method]["ms_per_image"] > 0.0
+
+def test_run_benchmark_forwards_displacement_params_to_dataset(monkeypatch):
+    captured = {}
+    import aidic.benchmark as benchmark_mod
+    orig_dataset = benchmark_mod.SyntheticDICDataset
+
+    class SpyDataset(orig_dataset):
+        def __init__(self, *args, **kwargs):
+            captured.update(kwargs)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(benchmark_mod, "SyntheticDICDataset", SpyDataset)
+    model = DisplacementNet(base_channels=8)
+    run_benchmark(
+        model, REFS, n_samples=4, patch_size=256, device="cpu",
+        max_disp_px=30.0, length_scale_px=80.0,
+    )
+    assert captured["max_disp_px"] == 30.0
+    assert captured["length_scale_px"] == 80.0
+
+def test_run_benchmark_scales_classical_search_with_max_disp_px(monkeypatch):
+    captured = {}
+    import aidic.benchmark as benchmark_mod
+    orig_correlate_grid = benchmark_mod.correlate_grid
+
+    def spy_correlate_grid(*args, **kwargs):
+        captured.update(kwargs)
+        return orig_correlate_grid(*args, **kwargs)
+
+    monkeypatch.setattr(benchmark_mod, "correlate_grid", spy_correlate_grid)
+    model = DisplacementNet(base_channels=8)
+    run_benchmark(
+        model, REFS, n_samples=1, patch_size=256, device="cpu",
+        max_disp_px=30.0, length_scale_px=80.0,
+    )
+    assert captured["search"] >= 30

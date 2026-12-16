@@ -28,7 +28,7 @@ def train(
     )
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
 
-    model = DisplacementNet().to(device)
+    model = DisplacementNet(max_disp_px=max_disp_px).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
 
     history = {"loss": []}
@@ -49,6 +49,13 @@ def train(
 
     checkpoint_path = Path(checkpoint_path)
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(model.state_dict(), checkpoint_path)
+    torch.save(
+        {
+            "model_state_dict": model.state_dict(),
+            "max_disp_px": max_disp_px,
+            "base_channels": model.base_channels,
+        },
+        checkpoint_path,
+    )
 
     return history

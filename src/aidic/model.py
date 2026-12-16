@@ -3,9 +3,11 @@ import torch.nn as nn
 
 
 class DisplacementNet(nn.Module):
-    def __init__(self, in_channels: int = 2, base_channels: int = 16):
+    def __init__(self, in_channels: int = 2, base_channels: int = 16, max_disp_px: float = 50.0):
         super().__init__()
         b = base_channels
+        self.base_channels = base_channels
+        self.max_disp_px = max_disp_px
 
         self.enc1 = self._conv_block(in_channels, b)
         self.down1 = self._conv_block(b, b * 2, stride=2)
@@ -48,7 +50,17 @@ class DisplacementNet(nn.Module):
         y1 = self.dec1(torch.cat([self.up2(y2), x1], dim=1))
         y0 = self.dec0(torch.cat([self.up1(y1), x0], dim=1))
 
-        return self.out_conv(y0)
+        return self.max_disp_px * torch.tanh(self.out_conv(y0))
+
+
+def load_checkpoint(checkpoint_path, device: str = "cpu") -> "DisplacementNet":
+    checkpoint = torch.load(checkpoint_path, map_location=device)
+    model = DisplacementNet(
+        base_channels=checkpoint["base_channels"],
+        max_disp_px=checkpoint["max_disp_px"],
+    ).to(device)
+    model.load_state_dict(checkpoint["model_state_dict"])
+    return model
 
 
 def displacement_loss(pred: torch.Tensor, target: torch.Tensor, smoothness_weight: float = 0.1) -> torch.Tensor:
