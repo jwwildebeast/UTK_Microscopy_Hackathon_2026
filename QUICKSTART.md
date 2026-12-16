@@ -6,13 +6,30 @@ This gets you from a fresh clone to running AI-DIC on the provided sample images
 
 Requires Python 3.11+.
 
+macOS / Linux:
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
 ```
 
-Training defaults to `device="mps"` (Apple Silicon GPU); on other hardware, pass `device="cpu"` explicitly wherever a function takes a `device` argument. There is no automatic fallback.
+Windows (PowerShell):
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+# Only if you have an NVIDIA GPU: install a CUDA build of PyTorch first.
+# Get the exact command for your CUDA version from https://pytorch.org/get-started/locally/
+pip install torch --index-url https://download.pytorch.org/whl/cu126
+pip install -e .
+```
+
+The code picks hardware automatically: `device="auto"` (the default everywhere) uses an NVIDIA GPU if present, then an Apple Silicon GPU, then the CPU. Pass `device="cpu"`, `"cuda"` or `"mps"` to choose yourself, or set the environment variable `AIDIC_DEVICE=cpu` to override without editing code. If you ask for a backend that isn't available, you get a warning and the best available one is used. To see what will be used:
+
+```bash
+python -c "from aidic.device import describe_device; print(describe_device())"
+```
 
 ## 2. Verify the install
 
@@ -20,16 +37,17 @@ Training defaults to `device="mps"` (Apple Silicon GPU); on other hardware, pass
 pytest -q
 ```
 
-You should see `60 passed`. If `import aidic` fails with `ModuleNotFoundError` even though `pip show aidic` reports it installed, and your `.venv` lives under `~/Documents` (or another iCloud Drive-synced folder): iCloud can set the macOS "hidden" file flag on files inside `.venv/lib/.../site-packages`, including the editable install's `.pth` file. Python 3.13+ silently skips any `.pth` file with that flag set (a deliberate security change in `site.py`), so the editable install's path never makes it onto `sys.path`. Fix:
+You should see `70 passed`. If `import aidic` fails with `ModuleNotFoundError` even though `pip show aidic` reports it installed, and your `.venv` lives under `~/Documents` (or another iCloud Drive-synced folder): iCloud can set the macOS "hidden" file flag on files inside `.venv/lib/.../site-packages`, including the editable install's `.pth` file. Python 3.13+ silently skips any `.pth` file with that flag set (a deliberate security change in `site.py`), so the editable install's path never makes it onto `sys.path`. Fix:
 
 ```bash
 chflags -R nohidden .venv
 ```
 
-iCloud's sync can re-apply the flag later, so this may need rerunning. The more durable fix is keeping `.venv` outside any iCloud-synced folder. If that's not the cause, fall back to `PYTHONPATH` instead of relying on the editable install:
+iCloud's sync can re-apply the flag later, so this may need rerunning. The more durable fix is keeping `.venv` outside any iCloud-synced folder. If that's not the cause, or `import aidic` fails even though the install succeeded, set `PYTHONPATH` explicitly instead of relying on the editable install:
 
 ```bash
-PYTHONPATH=$(pwd)/src pytest -q
+PYTHONPATH=$(pwd)/src pytest -q            # macOS / Linux
+$env:PYTHONPATH="$PWD\src"; pytest -q      # Windows PowerShell
 ```
 
 ## 3. Try it on the provided sample images
@@ -37,7 +55,7 @@ PYTHONPATH=$(pwd)/src pytest -q
 Run the notebooks in `notebooks/` in order (`jupyter notebook` or `jupyter nbconvert --execute`):
 
 1. **`01_synthetic_data_demo.ipynb`** — generates and visualizes a few synthetic training pairs. No checkpoint needed.
-2. **`02_train_baseline_model.ipynb`** — trains the CNN from scratch (~2 hours on an Apple Silicon GPU; see the README's **Results** section for exact numbers) and saves `checkpoints/displacement_net.pt`. **Skip this step if a checkpoint already exists in the repo** — steps 3 and 4 just load whatever's there.
+2. **Train, then `02_train_baseline_model.ipynb`** — run `python scripts/run_training.py` from the repo root to train the CNN from scratch (~2 hours on an Apple M2 Max GPU; much longer on CPU alone). It saves `checkpoints/displacement_net.pt`; the notebook then plots the loss curve. Add `--num-workers 4` to speed up data generation, or `--device cpu` to force CPU. **Skip training if you already have a checkpoint** (checkpoints are gitignored, so get one from a teammate or train it yourself) — steps 3 and 4 just load whatever's there.
 3. **`03_benchmark_and_demo.ipynb`** — benchmarks the classical baseline vs. the CNN on synthetic data, then runs both on the 4 provided real images.
 4. **`04_live_pipeline_demo.ipynb`** — runs the live per-frame pipeline (CNN + confidence/fallback + strain) on the real images.
 5. **`05_new_image_pair_demo.ipynb`** — runs both methods on a third real pair in `new_imgs/`; a useful reference if you're about to try your own images (step 5 below), since it's a worked example of the same workflow on data this project wasn't originally built around.
@@ -96,10 +114,10 @@ def upsample_grid(field, out_shape):
 ref = center_crop(load_grayscale("path/to/reference.tif"), 512)  # 512 is divisible by 16
 cur = center_crop(load_grayscale("path/to/current.tif"), 512)
 
-model = load_checkpoint("checkpoints/displacement_net.pt", device="cpu")
+model = load_checkpoint("checkpoints/displacement_net.pt", device="auto")  # GPU if available, else CPU
 model.eval()
 
-result = process_frame(model, "cpu", ref, cur, step=32, subset=64, search=16)
+result = process_frame(model, "auto", ref, cur, step=32, subset=64, search=16)
 
 print(f"mean u: {result['u'].mean():.2f} px, mean v: {result['v'].mean():.2f} px")
 print(f"runtime: {result['runtime_ms']:.1f} ms")
@@ -133,7 +151,7 @@ from aidic.train import train
 train(
     reference_paths=["path/to/your/reference1.tif", "path/to/your/reference2.tif"],
     epochs=15,
-    device="cpu",  # or "mps"
+    device="auto",  # or "cuda" / "mps" / "cpu"
     checkpoint_path="checkpoints/my_model.pt",
     max_disp_px=<your estimated max displacement in pixels>,
     length_scale_px=<roughly 2-3x your expected speckle/feature size>,
