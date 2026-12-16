@@ -4,6 +4,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from aidic.dataset import SyntheticDICDataset
+from aidic.device import DeviceLike, get_device
 from aidic.model import DisplacementNet, displacement_loss
 
 
@@ -13,12 +14,22 @@ def train(
     batch_size: int = 16,
     patch_size: int = 256,
     lr: float = 1e-3,
-    device: str = "mps",
+    device: DeviceLike = "auto",
     checkpoint_path: str = "checkpoints/displacement_net.pt",
     dataset_length: int = 4000,
     max_disp_px: float = 6.0,
     length_scale_px: float = 60.0,
+    num_workers: int = 0,
 ) -> dict:
+    """Train DisplacementNet on synthetic data.
+
+    ``device="auto"`` picks CUDA -> MPS -> CPU (see ``aidic.device``).
+    ``num_workers > 0`` parallelizes synthetic-data generation across CPU
+    processes; on Windows and macOS this requires the calling script to be
+    guarded by ``if __name__ == "__main__":`` (spawn-based multiprocessing).
+    """
+    device = get_device(device)
+
     dataset = SyntheticDICDataset(
         reference_paths,
         patch_size=patch_size,
@@ -26,17 +37,25 @@ def train(
         max_disp_px=max_disp_px,
         length_scale_px=length_scale_px,
     )
-    loader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
+    loader = DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        pin_memory=(device.type == "cuda"),
+        persistent_workers=num_workers > 0,
+    )
 
     model = DisplacementNet(max_disp_px=max_disp_px).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    non_blocking = device.type == "cuda"
 
-    history = {"loss": []}
+    history = {"loss": [], "device": str(device)}
     for _ in range(epochs):
         epoch_losses = []
         for batch in loader:
-            inputs = torch.cat([batch["I0"], batch["I1"]], dim=1).to(device)
-            target = torch.stack([batch["u"], batch["v"]], dim=1).to(device)
+            inputs = torch.cat([batch["I0"], batch["I1"]], dim=1).to(device, non_blocking=non_blocking)
+            target = torch.stack([batch["u"], batch["v"]], dim=1).to(device, non_blocking=non_blocking)
 
             optimizer.zero_grad()
             pred = model(inputs)
@@ -49,9 +68,11 @@ def train(
 
     checkpoint_path = Path(checkpoint_path)
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    # Save CPU tensors so the checkpoint loads on any machine, GPU or not.
+    state_dict = {k: v.detach().cpu() for k, v in model.state_dict().items()}
     torch.save(
         {
-            "model_state_dict": model.state_dict(),
+            "model_state_dict": state_dict,
             "max_disp_px": max_disp_px,
             "base_channels": model.base_channels,
         },
