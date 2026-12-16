@@ -28,7 +28,7 @@ def train(
     )
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
 
-    model = DisplacementNet().to(device)
+    model = DisplacementNet(max_disp_px=max_disp_px).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
 
     history = {"loss": []}

@@ -13,14 +13,23 @@ def run_benchmark(
     n_samples: int = 50,
     patch_size: int = 256,
     device: str = "cpu",
+    max_disp_px: float = 6.0,
+    length_scale_px: float = 60.0,
 ) -> dict:
-    dataset = SyntheticDICDataset(reference_paths, patch_size=patch_size, length=n_samples, seed=12345)
+    dataset = SyntheticDICDataset(
+        reference_paths,
+        patch_size=patch_size,
+        length=n_samples,
+        seed=12345,
+        max_disp_px=max_disp_px,
+        length_scale_px=length_scale_px,
+    )
     model = model.to(device)
     model.eval()
 
     subset = max(16, patch_size // 4)
     step = max(4, subset // 2)
-    search = max(2, subset // 4)
+    search = max(2, subset // 4, int(np.ceil(max_disp_px)) + 2)
 
     classical_epes, classical_ms = [], []
     learned_epes, learned_ms = [], []

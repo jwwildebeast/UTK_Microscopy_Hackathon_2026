@@ -17,6 +17,16 @@ def test_loss_near_zero_when_pred_equals_constant_target():
     loss = displacement_loss(target, target)
     assert loss.item() < 1e-6
 
+def test_output_is_bounded_by_max_disp_px():
+    model = DisplacementNet(max_disp_px=20.0)
+    with torch.no_grad():
+        model.out_conv.weight.fill_(1e3)
+        model.out_conv.bias.fill_(1e3)
+    x = torch.rand(1, 2, 64, 64)
+    out = model(x)
+    assert torch.all(out.abs() <= 20.0 + 1e-4)
+
+
 def test_tiny_overfit_reduces_loss():
     torch.manual_seed(0)
     model = DisplacementNet(base_channels=8)
