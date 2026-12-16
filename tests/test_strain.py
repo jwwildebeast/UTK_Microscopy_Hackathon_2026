@@ -1,5 +1,5 @@
 import numpy as np
-from aidic.strain import displacement_to_strain, principal_strains, von_mises_strain
+from aidic.strain import displacement_to_strain, principal_strains, von_mises_strain, to_microstrain
 
 def test_uniform_stretch():
     y, x = np.mgrid[0:50, 0:50].astype(np.float32)
@@ -39,3 +39,10 @@ def test_principal_strains_descending_order():
     exx = np.array([[0.02]]); eyy = np.array([[-0.01]]); exy = np.array([[0.0]])
     e1, e2 = principal_strains(exx, eyy, exy)
     assert e1[0, 0] >= e2[0, 0]
+
+def test_to_microstrain_scales_by_one_million():
+    strain = {"exx": np.array([[0.001]]), "eyy": np.array([[-0.0005]]), "exy": np.array([[0.0]])}
+    microstrain = to_microstrain(strain)
+    assert np.allclose(microstrain["exx"], 1000.0)
+    assert np.allclose(microstrain["eyy"], -500.0)
+    assert np.allclose(microstrain["exy"], 0.0)

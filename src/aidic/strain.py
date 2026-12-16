@@ -27,3 +27,10 @@ def von_mises_strain(exx: np.ndarray, eyy: np.ndarray, exy: np.ndarray) -> np.nd
     e1, e2 = principal_strains(exx, eyy, exy)
     e3 = -(e1 + e2)
     return np.sqrt((2.0 / 9.0) * ((e1 - e2) ** 2 + (e2 - e3) ** 2 + (e3 - e1) ** 2))
+
+
+def to_microstrain(strain: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    # Pure unit conversion (1 = 1e6 microstrain / um/m), independent of any
+    # pixel-size calibration: strain is already dimensionless (see
+    # displacement_to_strain), so this never touches pixel_size.
+    return {key: value * 1.0e6 for key, value in strain.items()}
