@@ -10,7 +10,7 @@ Source file: `assets/Mic_Hack03_2026.pdf`
 
 ## Problem Description Screenshot
 
-![Problem description screenshot](<assets/Screenshot 2026-12-15 at 6.56.56 PM.png>)
+![Problem description screenshot](<assets/Screenshot 2026-12-15 at 6.56.56 PM.png>)
 
 ## Full Task Description
 
