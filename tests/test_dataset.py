@@ -74,3 +74,9 @@ def test_dataset_forwards_synth_config(monkeypatch):
     cfg = SynthConfig.v5()
     SyntheticDICDataset(REFS, patch_size=64, length=2, max_disp_px=20.0, seed=1, synth_config=cfg)[0]
     assert seen == [cfg]
+
+def test_dataset_returns_valid_mask():
+    from aidic.synth import SynthConfig
+    ds = SyntheticDICDataset(REFS, patch_size=64, length=4, max_disp_px=20.0, seed=1, synth_config=SynthConfig.v6())
+    item = ds[0]
+    assert item["valid"].shape == (64, 64) and item["valid"].dtype == torch.float32

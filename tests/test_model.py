@@ -54,3 +54,21 @@ def test_tiny_overfit_reduces_loss():
         opt.step()
     final_loss = displacement_loss(model(x), target).item()
     assert final_loss < initial_loss * 0.5
+
+
+def test_displacement_loss_ignores_masked_pixels():
+    from aidic.model import displacement_loss
+    target = torch.zeros(1, 2, 8, 8)
+    pred = torch.zeros(1, 2, 8, 8)
+    pred[..., :2, :] = 100.0                      # huge error, but only where masked out
+    valid = torch.ones(1, 8, 8); valid[:, :2, :] = 0
+    masked = displacement_loss(pred, target, smoothness_weight=0.0, valid=valid)
+    assert torch.isclose(masked, torch.tensor(0.0))
+
+def test_displacement_loss_all_valid_mask_equals_unmasked():
+    from aidic.model import displacement_loss
+    g = torch.Generator().manual_seed(0)
+    pred, target = torch.randn(2, 2, 16, 16, generator=g), torch.randn(2, 2, 16, 16, generator=g)
+    a = displacement_loss(pred, target)
+    b = displacement_loss(pred, target, valid=torch.ones(2, 16, 16))
+    assert torch.isclose(a, b)

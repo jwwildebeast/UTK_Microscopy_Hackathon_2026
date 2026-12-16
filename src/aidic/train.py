@@ -70,7 +70,8 @@ def train(
 
             optimizer.zero_grad()
             pred = model(inputs)
-            loss = displacement_loss(pred, target)
+            valid = batch["valid"].to(device, non_blocking=non_blocking) if "valid" in batch else None
+            loss = displacement_loss(pred, target, valid=valid)
             loss.backward()
             optimizer.step()
             epoch_losses.append(loss.item())
