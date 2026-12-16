@@ -6,6 +6,7 @@ from torch.utils.data import DataLoader
 from aidic.dataset import SyntheticDICDataset
 from aidic.device import DeviceLike, default_device, get_device
 from aidic.model import DisplacementNet, displacement_loss
+from aidic.synth import SynthConfig
 
 
 def train(
@@ -21,6 +22,7 @@ def train(
     length_scale_px: float = 60.0,
     num_workers: int = 0,
     shuffle: bool = True,
+    synth_config: SynthConfig | None = None,
 ) -> dict:
     """Train DisplacementNet on synthetic data.
 
@@ -37,6 +39,7 @@ def train(
         length=dataset_length,
         max_disp_px=max_disp_px,
         length_scale_px=length_scale_px,
+        synth_config=synth_config,
     )
     loader = DataLoader(
         dataset,
@@ -82,6 +85,7 @@ def train(
             "model_state_dict": state_dict,
             "max_disp_px": max_disp_px,
             "base_channels": model.base_channels,
+            "synth_config": (synth_config or SynthConfig()).to_dict(),
         },
         checkpoint_path,
     )

@@ -3,7 +3,7 @@ import torch
 from torch.utils.data import Dataset
 
 from aidic.io_utils import load_grayscale
-from aidic.synth import make_synthetic_pair
+from aidic.synth import SynthConfig, make_synthetic_pair
 
 
 class SyntheticDICDataset(Dataset):
@@ -15,6 +15,7 @@ class SyntheticDICDataset(Dataset):
         max_disp_px: float = 6.0,
         length_scale_px: float = 60.0,
         seed: int | None = 0,
+        synth_config: SynthConfig | None = None,
     ):
         self.images = [load_grayscale(p) for p in reference_paths]
         self.patch_size = patch_size
@@ -22,6 +23,7 @@ class SyntheticDICDataset(Dataset):
         self.max_disp_px = max_disp_px
         self.length_scale_px = length_scale_px
         self.seed = seed if seed is not None else 0
+        self.synth_config = synth_config
 
     def __len__(self) -> int:
         return self.length
@@ -45,7 +47,10 @@ class SyntheticDICDataset(Dataset):
         left = int(rng.integers(0, w - padded + 1))
         crop = image[top : top + padded, left : left + padded]
 
-        sample = make_synthetic_pair(crop, rng, max_disp_px=self.max_disp_px, length_scale_px=self.length_scale_px)
+        kwargs = {"max_disp_px": self.max_disp_px, "length_scale_px": self.length_scale_px}
+        if self.synth_config is not None:
+            kwargs["config"] = self.synth_config
+        sample = make_synthetic_pair(crop, rng, **kwargs)
 
         i0 = sample["I0"][pad : pad + ps, pad : pad + ps]
         i1 = sample["I1"][pad : pad + ps, pad : pad + ps]

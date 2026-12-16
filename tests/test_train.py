@@ -56,3 +56,22 @@ def test_train_with_worker_processes_matches_single_process(tmp_path):
     torch.manual_seed(0)
     h2 = train(checkpoint_path=str(tmp_path / "b.pt"), num_workers=2, **kwargs)
     assert abs(h0["loss"][0] - h2["loss"][0]) < 1e-5
+
+def test_train_forwards_synth_config_to_dataset(monkeypatch, tmp_path):
+    from aidic.synth import SynthConfig
+    import aidic.train as train_mod
+    captured = {}
+    orig = train_mod.SyntheticDICDataset
+
+    class Spy(orig):
+        def __init__(self, *args, **kwargs):
+            captured.update(kwargs)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(train_mod, "SyntheticDICDataset", Spy)
+    cfg = SynthConfig.v5()
+    train(reference_paths=REFS, epochs=1, batch_size=4, patch_size=64, dataset_length=4, device="cpu",
+          checkpoint_path=str(tmp_path / "m.pt"), max_disp_px=20.0, synth_config=cfg)
+    assert captured["synth_config"] is cfg
+    saved = torch.load(tmp_path / "m.pt", map_location="cpu")
+    assert saved["synth_config"]["name"] == "v5"     # recorded in the checkpoint for provenance

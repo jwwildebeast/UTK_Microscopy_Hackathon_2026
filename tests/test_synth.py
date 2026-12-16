@@ -34,3 +34,67 @@ def test_make_synthetic_pair_shapes():
     for key in ("I0", "I1", "u", "v"):
         assert sample[key].shape == (128, 128)
         assert sample[key].dtype == np.float32
+
+
+# ---- SynthConfig: v4 must stay bit-identical; v5 adds shifts/stretches/cracks ----
+import hashlib
+import pytest
+from aidic.synth import SynthConfig, inject_affine
+
+def _digest(sample):
+    return hashlib.sha256(b"".join(sample[k].tobytes() for k in ("I0", "I1", "u", "v"))).hexdigest()[:16]
+
+@pytest.mark.parametrize("seed,expected", [(5, "a0de212610c9420a"), (11, "2e76b56daffde901"), (23, "92001b5dae944593")])
+def test_default_config_reproduces_v4_generator_exactly(seed, expected):
+    # Digests recorded from the generator before SynthConfig existed, so the
+    # shipped v4 checkpoint's training data can still be regenerated exactly.
+    crop = np.random.default_rng(4).random((128, 128)).astype(np.float32)
+    for cfg in (None, SynthConfig()):
+        s = make_synthetic_pair(crop, np.random.default_rng(seed), max_disp_px=30.0, length_scale_px=80.0, config=cfg)
+        assert _digest(s) == expected
+
+def test_inject_affine_is_a_uniform_shift_plus_uniform_strain():
+    rng = np.random.default_rng(0)
+    z = np.zeros((101, 101), dtype=np.float32)
+    u, v = inject_affine(z, z, rng, prob=1.0, max_shift_px=10.0, max_normal_strain=0.02,
+                         max_shear_strain=0.01, max_rotation_rad=0.01)
+    du_dy, du_dx = np.gradient(u.astype(np.float64)); dv_dy, dv_dx = np.gradient(v.astype(np.float64))
+    for g in (du_dx, du_dy, dv_dx, dv_dy):
+        assert np.allclose(g, g[50, 50], atol=1e-5)          # constant gradient = uniform strain
+    assert abs(du_dx[0, 0]) <= 0.02 + 1e-6 and abs(dv_dy[0, 0]) <= 0.02 + 1e-6
+    assert abs(0.5 * (du_dy[0, 0] + dv_dx[0, 0])) <= 0.01 + 1e-6
+    assert abs(u[50, 50]) <= 10.0 + 1e-6 and abs(v[50, 50]) <= 10.0 + 1e-6   # shift = value at the center
+
+def test_inject_affine_probability_zero_is_a_no_op_and_draws_nothing():
+    rng = np.random.default_rng(0)
+    z = np.ones((8, 8), dtype=np.float32)
+    u, v = inject_affine(z, z, rng, prob=0.0, max_shift_px=10.0, max_normal_strain=0.02,
+                         max_shear_strain=0.01, max_rotation_rad=0.01)
+    assert u is z and v is z
+    assert rng.random() == np.random.default_rng(0).random()
+
+def test_v5_total_displacement_never_exceeds_max_disp():
+    crop = np.random.default_rng(4).random((160, 160)).astype(np.float32)
+    for seed in range(40):
+        s = make_synthetic_pair(crop, np.random.default_rng(seed), max_disp_px=12.0, length_scale_px=40.0,
+                                config=SynthConfig.v5())
+        assert np.abs(s["u"]).max() <= 12.0 + 1e-5 and np.abs(s["v"]).max() <= 12.0 + 1e-5
+
+def test_v5_covers_small_and_large_displacements_shifts_and_cracks():
+    crop = np.random.default_rng(4).random((128, 128)).astype(np.float32)
+    peaks, mean_shifts, cracked = [], [], 0
+    for seed in range(200):
+        s = make_synthetic_pair(crop, np.random.default_rng(seed), max_disp_px=30.0, length_scale_px=80.0,
+                                config=SynthConfig.v5())
+        mag = np.hypot(s["u"], s["v"])
+        peaks.append(mag.max())
+        mean_shifts.append(np.hypot(s["u"].mean(), s["v"].mean()))
+        # a crack is a >= 1 px jump between neighbouring pixels
+        jumps = np.maximum(np.abs(np.diff(s["u"], axis=0)).max(), np.abs(np.diff(s["u"], axis=1)).max())
+        jumps = max(jumps, np.abs(np.diff(s["v"], axis=0)).max(), np.abs(np.diff(s["v"], axis=1)).max())
+        cracked += jumps >= 1.0
+    peaks = np.array(peaks)
+    assert (peaks < 10).mean() > 0.1          # v4 always peaked at max_disp_px; v5 includes small motion
+    assert (peaks > 20).mean() > 0.1          # ...and still large motion
+    assert np.mean(np.array(mean_shifts) > 5) > 0.3   # many samples dominated by a rigid shift
+    assert 0.2 < cracked / 200 < 0.6          # crack examples are common but not universal

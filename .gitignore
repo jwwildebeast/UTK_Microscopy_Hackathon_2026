@@ -30,11 +30,11 @@ build/
 dist/
 
 # Model artifacts / experiment outputs
-checkpoints/
-runs/
-wandb/
-mlruns/
-*.pt
-*.pth
-*.ckpt
-*.onnx
+#checkpoints/
+#runs/
+#wandb/
+#mlruns/
+#*.pt
+#*.pth
+#*.ckpt
+#*.onnx

@@ -1,0 +1,2 @@
+training on device=cuda with num_workers=16
+synth=v5 epochs=40 refs=['/home/johnw/repos/UTK_Microscopy_Hackathon_2026/AI_DIC/Referenz 2500 oben.bmp', '/home/johnw/repos/UTK_Microscopy_Hackathon_2026/AI_DIC/Referenz oben.tif', '/home/johnw/repos/UTK_Microscopy_Hackathon_2026/runs/Corum_DIC_Before_roi.png'] -> /home/johnw/repos/UTK_Microscopy_Hackathon_2026/checkpoints/displacement_net_v5.pt
