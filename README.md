@@ -37,10 +37,10 @@ Strain fields are derived from the predicted displacement field by finite differ
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
-pytest -q   # 37 tests, all unit-level (strain math, synthetic data, classical baseline, dataset, model, training smoke test, benchmark harness)
+pytest -q   # 41 tests, all unit-level (strain math, synthetic data, classical baseline, dataset, model, training smoke test, benchmark harness)
 ```
 
-Requires PyTorch; trains on Apple Silicon via the MPS backend (falls back to CPU automatically if MPS is unavailable).
+Requires PyTorch; trains on Apple Silicon via the MPS backend (falls back to CPU automatically if MPS is unavailable). If `import aidic` fails after a fresh shell despite `pip install -e .` having succeeded, re-run `pip install -e .` or pass an explicit `PYTHONPATH=<absolute path to src>` — the editable install's `.pth` file has been observed to intermittently stop being processed between separate shell invocations in sandboxed environments; this is an environment quirk, not a project bug.
 
 ## Reproducing
 
@@ -51,6 +51,21 @@ Run the notebooks in `notebooks/` in order:
 3. **`03_benchmark_and_demo.ipynb`** — benchmarks the classical baseline vs. the trained CNN on held-out synthetic data (accuracy + speed), then runs both methods on the 4 real sample images and visualizes displacement, strain, and confidence.
 
 Benchmark numbers and the real-pair visualizations are produced live in notebook 03's output cells; `checkpoints/training_history.json` records the training run's loss curve and wall-clock time.
+
+## Results
+
+The checkpoint in this repo was trained for 15 epochs (4000 synthetic patches/epoch, 256×256, batch size 16) on an Apple M2 Max GPU (`device="mps"`), taking **73.5 minutes**. Training loss dropped from 11.88 to 4.02.
+
+On a held-out synthetic validation set (50 samples, displacement range matched to training — up to 30px, calibrated from the real images' own observed displacement scale):
+
+| Method                           | End-point error (px) | Time per image (ms) |
+|----------------------------------|-----------------------|----------------------|
+| Classical FFT phase-correlation  | 22.11                 | 2.0                  |
+| Learned CNN                      | 7.01                  | 23.2                 |
+
+The learned model is ~3x more accurate than the classical baseline at this displacement scale, at roughly 10x the per-image latency — both are well within "fast enough to run during a test" (tens of milliseconds, vs. classical DIC's typical per-point iterative optimization). See **Known limitations** below for why the classical baseline's number looks worse than it would at smaller displacement scales.
+
+On the two real image pairs, the trained CNN now produces spatially coherent, physically plausible displacement fields (roughly within ±30px on both pairs) and correspondingly sane strain fields — see notebook 03's demo plots.
 
 ## Repository Contents
 
@@ -63,7 +78,13 @@ Benchmark numbers and the real-pair visualizations are produced live in notebook
 
 ## Known limitations / what's next
 
-This is a working baseline, not a finished, competition-grade solution:
+This is a working baseline, not a finished, competition-grade solution. Three real, debugged findings from getting the CNN working on the *real* image pairs (not just synthetic validation data) are worth calling out explicitly, since they shape what "known limitation" means here:
+
+1. **The CNN's output must be calibrated to the real displacement scale, and bounded.** The library's original default synthetic-training displacement range (±6px) was far smaller than the real test images' actual displacement (~30px, measured via the classical baseline). Training on the wrong scale alone wasn't the full story: `DisplacementNet`'s final layer originally had no output bound at all, so even after retraining at the right scale, it still extrapolated to hundreds-to-thousands of pixels on real (out-of-distribution) image pairs — a sign of real sim-to-real generalization failure, not just a magnitude mismatch. The fix was architectural: the final layer is now `max_disp_px * tanh(raw_output)`, a standard bounded-output pattern for dense displacement/optical-flow regression, so the model is structurally incapable of extrapolating outside a physically plausible range no matter how unfamiliar the input looks. `train()` takes `max_disp_px`/`length_scale_px` and forwards the same bound to both the synthetic dataset and the model constructor, so they can't drift out of sync — but a user training on a new material/magnification would still need to pick an appropriate `max_disp_px` for their own setup (e.g. from a quick classical-baseline pass), it is not auto-detected.
+2. **Classical FFT phase-correlation has a real accuracy ceiling as displacement approaches the correlation subset size**, especially on this material's periodic, self-similar slip-line texture — its 22px EPE above, at a 64px subset, is a genuine limitation of naive single-pass FFT correlation (no coarse-to-fine/pyramid search), not a bug. A production classical-DIC comparison would use a multi-pass or larger-subset strategy; that's future work, out of scope for this baseline.
+3. **Raw (unsmoothed) finite-difference strain is sensitive to single-pixel noise at out-of-distribution hard edges.** The real images contain a solid black "X" fiducial marker that the synthetic generator never produces; the CNN's prediction right at that marker's edge is locally noisy, and `np.gradient`-based strain amplifies that into a few highly localized strain spikes in an otherwise clean field. Smoothing the displacement field before differentiating (or masking known fiducials) would remove this; not done here to keep the strain derivation simple and transparent.
+
+Beyond those three:
 
 - No incremental/accumulated tracking across long image sequences yet (only single reference-vs-current pairs; the task's "previous result as initial guess" / large-deformation accumulation mode is not implemented).
 - No dedicated crack segmentation — the confidence map may dip near high-residual regions (which includes cracks), but there is no explicit discontinuity-aware model.
