@@ -1,0 +1,59 @@
+import torch
+import torch.nn as nn
+
+
+class DisplacementNet(nn.Module):
+    def __init__(self, in_channels: int = 2, base_channels: int = 16):
+        super().__init__()
+        b = base_channels
+
+        self.enc1 = self._conv_block(in_channels, b)
+        self.down1 = self._conv_block(b, b * 2, stride=2)
+        self.down2 = self._conv_block(b * 2, b * 4, stride=2)
+        self.down3 = self._conv_block(b * 4, b * 8, stride=2)
+        self.down4 = self._conv_block(b * 8, b * 8, stride=2)
+
+        self.up4 = self._up_block(b * 8, b * 8)
+        self.dec3 = self._conv_block(b * 8 + b * 8, b * 8)
+        self.up3 = self._up_block(b * 8, b * 4)
+        self.dec2 = self._conv_block(b * 4 + b * 4, b * 4)
+        self.up2 = self._up_block(b * 4, b * 2)
+        self.dec1 = self._conv_block(b * 2 + b * 2, b * 2)
+        self.up1 = self._up_block(b * 2, b)
+        self.dec0 = self._conv_block(b + b, b)
+
+        self.out_conv = nn.Conv2d(b, 2, kernel_size=1)
+
+    @staticmethod
+    def _conv_block(in_ch: int, out_ch: int, stride: int = 1) -> nn.Sequential:
+        return nn.Sequential(
+            nn.Conv2d(in_ch, out_ch, kernel_size=3, stride=stride, padding=1),
+            nn.GroupNorm(out_ch, out_ch),
+            nn.LeakyReLU(0.2, inplace=True),
+        )
+
+    @staticmethod
+    def _up_block(in_ch: int, out_ch: int) -> nn.ConvTranspose2d:
+        return nn.ConvTranspose2d(in_ch, out_ch, kernel_size=4, stride=2, padding=1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x0 = self.enc1(x)
+        x1 = self.down1(x0)
+        x2 = self.down2(x1)
+        x3 = self.down3(x2)
+        x4 = self.down4(x3)
+
+        y3 = self.dec3(torch.cat([self.up4(x4), x3], dim=1))
+        y2 = self.dec2(torch.cat([self.up3(y3), x2], dim=1))
+        y1 = self.dec1(torch.cat([self.up2(y2), x1], dim=1))
+        y0 = self.dec0(torch.cat([self.up1(y1), x0], dim=1))
+
+        return self.out_conv(y0)
+
+
+def displacement_loss(pred: torch.Tensor, target: torch.Tensor, smoothness_weight: float = 0.1) -> torch.Tensor:
+    data_term = torch.mean(torch.abs(pred - target))
+    grad_y = torch.abs(pred[:, :, 1:, :] - pred[:, :, :-1, :]).mean()
+    grad_x = torch.abs(pred[:, :, :, 1:] - pred[:, :, :, :-1]).mean()
+    smoothness_term = grad_y + grad_x
+    return data_term + smoothness_weight * smoothness_term

@@ -1,0 +1,59 @@
+import numpy as np
+import torch
+
+from aidic.classical import correlate_grid
+from aidic.dataset import SyntheticDICDataset
+from aidic.metrics import end_point_error, timed
+from aidic.model import DisplacementNet
+
+
+def run_benchmark(
+    model: DisplacementNet,
+    reference_paths: list[str],
+    n_samples: int = 50,
+    patch_size: int = 256,
+    device: str = "cpu",
+) -> dict:
+    dataset = SyntheticDICDataset(reference_paths, patch_size=patch_size, length=n_samples, seed=12345)
+    model = model.to(device)
+    model.eval()
+
+    subset = max(16, patch_size // 4)
+    step = max(4, subset // 2)
+    search = max(2, subset // 4)
+
+    classical_epes, classical_ms = [], []
+    learned_epes, learned_ms = [], []
+
+    for i in range(n_samples):
+        sample = dataset[i]
+        i0 = sample["I0"].squeeze(0).numpy()
+        i1 = sample["I1"].squeeze(0).numpy()
+        gt_u = sample["u"].numpy()
+        gt_v = sample["v"].numpy()
+
+        result, elapsed_ms = timed(correlate_grid, i0, i1, step=step, subset=subset, search=search)
+        points = result["points"]
+        gt_u_at_points = gt_u[points[:, 1], points[:, 0]]
+        gt_v_at_points = gt_v[points[:, 1], points[:, 0]]
+        classical_epes.append(end_point_error(result["u"], result["v"], gt_u_at_points, gt_v_at_points))
+        classical_ms.append(elapsed_ms)
+
+        inputs = torch.cat([sample["I0"], sample["I1"]], dim=0).unsqueeze(0).to(device)
+        with torch.no_grad():
+            pred, pred_ms = timed(model, inputs)
+        pred_u = pred[0, 0].cpu().numpy()
+        pred_v = pred[0, 1].cpu().numpy()
+        learned_epes.append(end_point_error(pred_u, pred_v, gt_u, gt_v))
+        learned_ms.append(pred_ms)
+
+    return {
+        "classical": {
+            "epe_px": float(np.mean(classical_epes)),
+            "ms_per_image": float(np.mean(classical_ms)),
+        },
+        "learned": {
+            "epe_px": float(np.mean(learned_epes)),
+            "ms_per_image": float(np.mean(learned_ms)),
+        },
+    }
