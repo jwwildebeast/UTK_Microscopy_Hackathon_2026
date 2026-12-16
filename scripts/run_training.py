@@ -1,37 +1,56 @@
+"""Train the displacement CNN with the settings used for the shipped checkpoint.
+
+Run from the repository root:
+
+    python scripts/run_training.py
+    python scripts/run_training.py --device cpu
+    python scripts/run_training.py --device cuda --num-workers 4
+"""
+
 import argparse
 import json
 import os
 import time
 from pathlib import Path
 
-from aidic.device import default_device
+from aidic.device import describe_device, get_device
 from aidic.train import train
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-
 REFS = [
-    REPO_ROOT / "AI_DIC" / "Referenz 2500 oben.bmp",
-    REPO_ROOT / "AI_DIC" / "Referenz oben.tif",
+    str(REPO_ROOT / "AI_DIC" / "Referenz 2500 oben.bmp"),
+    str(REPO_ROOT / "AI_DIC" / "Referenz oben.tif"),
 ]
 CHECKPOINT_DIR = REPO_ROOT / "checkpoints"
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Train the v4 DisplacementNet checkpoint.")
-    parser.add_argument("--device", default=None,
-                        help="cuda, cuda:1, mps or cpu (default: auto-detect, cuda > mps > cpu)")
-    parser.add_argument("--num-workers", type=int, default=min(8, os.cpu_count() or 1),
-                        help="parallel synthetic-data worker processes (0 = generate in the main process)")
-    args = parser.parse_args()
-    device = args.device or default_device()
-    print(f"training on device={device} with num_workers={args.num_workers}", flush=True)
 
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--device", default="auto", help="auto (default), cuda, cuda:N, mps, or cpu")
+    parser.add_argument("--epochs", type=int, default=15)
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--dataset-length", type=int, default=4000)
+    parser.add_argument(
+        "--num-workers",
+        type=int,
+        default=min(8, os.cpu_count() or 1),
+        help="CPU worker processes for synthetic data generation (0 = main process)",
+    )
+    args = parser.parse_args()
+
+    device = get_device(args.device)
+    print(f"Training on: {describe_device(device)}; num_workers={args.num_workers}")
+
+    CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
     start = time.time()
     history = train(
-        reference_paths=[str(p) for p in REFS],
-        epochs=15,
-        batch_size=16,
+        reference_paths=REFS,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
         patch_size=256,
-        dataset_length=4000,
+        dataset_length=args.dataset_length,
         device=device,
         checkpoint_path=str(CHECKPOINT_DIR / "displacement_net.pt"),
         max_disp_px=30.0,
@@ -39,7 +58,15 @@ if __name__ == "__main__":
         num_workers=args.num_workers,
     )
     elapsed_s = time.time() - start
-    result = {"loss": history["loss"], "elapsed_s": elapsed_s, "device": device}
+    result = {
+        "loss": history["loss"],
+        "elapsed_s": elapsed_s,
+        "device": str(device),
+    }
     with open(CHECKPOINT_DIR / "training_history.json", "w") as f:
         json.dump(result, f, indent=2)
     print("DONE", json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()
