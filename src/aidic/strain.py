@@ -1,7 +1,18 @@
 import numpy as np
+from scipy.ndimage import gaussian_filter
 
 
-def displacement_to_strain(u: np.ndarray, v: np.ndarray, pixel_size: float = 1.0) -> dict[str, np.ndarray]:
+def displacement_to_strain(
+    u: np.ndarray, v: np.ndarray, pixel_size: float = 1.0, smoothing_px: float = 0.0
+) -> dict[str, np.ndarray]:
+    # smoothing_px > 0 low-pass filters u and v with a Gaussian of that
+    # standard deviation (in pixels) before differentiating -- the role of the
+    # "strain window" in classical DIC. Raw per-pixel finite differences
+    # amplify any pixel-level displacement noise (e.g. a CNN's) into huge,
+    # meaningless strain; a linear (uniform-strain) field is unchanged by the
+    # filter, so real strain survives while noise is averaged out. Larger
+    # values trade spatial resolution of strain gradients for lower noise.
+    # The returned displacement fields elsewhere are never smoothed by this.
     # u, v and the (x, y) grid they vary over are both expressed in pixels,
     # so du/dx is already a dimensionless strain. A physical pixel_size
     # (um/px) converts a *displacement* to physical units, but strain is
@@ -9,6 +20,11 @@ def displacement_to_strain(u: np.ndarray, v: np.ndarray, pixel_size: float = 1.0
     # the parameter is accepted (and unused) only so callers that pass a
     # calibration value for display purposes don't need special-casing.
     del pixel_size
+    if smoothing_px < 0:
+        raise ValueError(f"smoothing_px must be >= 0, got {smoothing_px}")
+    if smoothing_px > 0:
+        u = gaussian_filter(np.asarray(u, dtype=np.float64), smoothing_px, mode="nearest")
+        v = gaussian_filter(np.asarray(v, dtype=np.float64), smoothing_px, mode="nearest")
     du_dy, du_dx = np.gradient(u)
     dv_dy, dv_dx = np.gradient(v)
     exy = 0.5 * (du_dy + dv_dx)

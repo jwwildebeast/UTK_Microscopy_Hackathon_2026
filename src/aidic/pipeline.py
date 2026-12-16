@@ -32,6 +32,7 @@ def process_frame(
     step: int = 32,
     subset: int = 64,
     search: int = 12,
+    strain_smoothing_px: float = 0.0,
 ) -> dict:
     device = _resolve_device(model, device)
     model.to(device)  # no-op if already there
@@ -56,7 +57,7 @@ def process_frame(
     )
     confidence_grid = fuse_with_classical_fallback(confidence_result, threshold=confidence_threshold)
 
-    strain = displacement_to_strain(u, v)
+    strain = displacement_to_strain(u, v, smoothing_px=strain_smoothing_px)
     e1, e2 = principal_strains(strain["exx"], strain["eyy"], strain["exy"])
     von_mises = von_mises_strain(strain["exx"], strain["eyy"], strain["exy"])
     runtime_ms = (time.perf_counter() - start) * 1000.0
@@ -88,6 +89,7 @@ def run_live_pipeline(
     step: int = 32,
     subset: int = 64,
     search: int = 12,
+    strain_smoothing_px: float = 0.0,
 ) -> list[dict]:
     device = _resolve_device(model, device)  # resolve once, not per frame
     model.to(device)
@@ -103,6 +105,7 @@ def run_live_pipeline(
             step=step,
             subset=subset,
             search=search,
+            strain_smoothing_px=strain_smoothing_px,
         )
         result["frame_index"] = i
         results.append(result)

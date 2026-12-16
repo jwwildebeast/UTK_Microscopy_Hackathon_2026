@@ -10,7 +10,7 @@ Source file: `assets/Mic_Hack03_2026.pdf`
 
 ## Problem Description Screenshot
 
-![Problem description screenshot](<assets/Screenshot 2026-12-15 at 6.56.56 PM.png>)
+![Problem description screenshot](assets/problem_description_screenshot.png)
 
 ## Full Task Description
 
@@ -47,14 +47,14 @@ Beyond the two core methods, three more pieces close gaps against the task brief
 python3 -m venv .venv
 source .venv/bin/activate          # Windows (PowerShell): .venv\Scripts\Activate.ps1
 pip install -e .
-pytest -q   # 70 tests, all unit-level (strain math, synthetic data, classical baseline, dataset, model, training smoke test, benchmark harness, confidence/fallback, live pipeline, device selection)
+pytest -q   # 81 tests, all unit-level (strain math, synthetic data, classical baseline, dataset, model, training smoke test, benchmark harness, confidence/fallback, live pipeline, device selection)
 ```
 
 Requires PyTorch. The code is hardware-agnostic: every function that takes a `device` argument (`train`, `run_benchmark`, `load_checkpoint`, `process_frame`, `run_live_pipeline`) defaults to `device="auto"`, which picks an NVIDIA GPU (`cuda`) if present, then an Apple Silicon GPU (`mps`), then the CPU (see `src/aidic/device.py`). You can also pass `"cuda"`, `"cuda:1"`, `"mps"` or `"cpu"` explicitly; if that backend isn't available, the code warns and uses the best one that is, so the same notebooks run unchanged on Windows, Linux and macOS. To force a backend without editing code, set the `AIDIC_DEVICE` environment variable (e.g. `AIDIC_DEVICE=cpu`). Checkpoints are saved with CPU tensors, so one trained on any backend loads on any other.
 
-**NVIDIA GPU on Windows/Linux:** a plain `pip install torch` on Windows installs a CPU-only build. To use the GPU, install a CUDA build of PyTorch first, using the command from the selector at <https://pytorch.org/get-started/locally/> (e.g. `pip install torch --index-url https://download.pytorch.org/whl/cu126`), then `pip install -e .`. Check with `python -c "from aidic.device import describe_device; print(describe_device())"`.
+**NVIDIA GPU on Windows/Linux:** install the CUDA build that matches your driver using the command from <https://pytorch.org/get-started/locally/> (e.g. `pip install torch --index-url https://download.pytorch.org/whl/cu126`), then install this project. Check with `python -c "from aidic.device import describe_device; print(describe_device())"`.
 
-If `import aidic` fails after a fresh shell despite `pip install -e .` having succeeded, re-run `pip install -e .` or pass an explicit `PYTHONPATH=<absolute path to src>` — the editable install's `.pth` file has been observed to intermittently stop being processed between separate shell invocations in sandboxed environments; this is an environment quirk, not a project bug.
+The trained checkpoint is not committed, so run `python scripts/run_training.py` once on a fresh clone before notebooks 03–05. If `import aidic` fails after a fresh shell despite `pip install -e .` having succeeded, re-run `pip install -e .` or pass an explicit `PYTHONPATH=<absolute path to src>` — the editable install's `.pth` file has been observed to intermittently stop being processed between separate shell invocations in sandboxed environments; this is an environment quirk, not a project bug.
 
 ## Reproducing
 

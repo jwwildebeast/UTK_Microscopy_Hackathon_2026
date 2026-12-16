@@ -6,12 +6,9 @@ Every function in this package that takes a ``device`` argument accepts any of:
   NVIDIA/AMD GPU (``"cuda"``) -> Apple Silicon GPU (``"mps"``) -> ``"cpu"``.
 - An explicit backend string (``"cuda"``, ``"cuda:1"``, ``"mps"``, ``"cpu"``)
   or a ``torch.device``. If the requested backend isn't available on this
-  machine, a warning is issued and the best available backend is used instead,
-  so the same notebook/script runs unchanged on Windows, Linux, and macOS.
+  machine, a warning is issued and the best available backend is used instead.
 
-The ``AIDIC_DEVICE`` environment variable, if set, overrides ``"auto"`` (handy
-for forcing CPU on a GPU machine without editing code, e.g.
-``AIDIC_DEVICE=cpu pytest``).
+The ``AIDIC_DEVICE`` environment variable overrides ``"auto"``.
 """
 
 from __future__ import annotations
@@ -74,13 +71,13 @@ def get_device(device: DeviceLike = "auto") -> torch.device:
     return fallback
 
 
-def synchronize(device: DeviceLike) -> None:
-    """Block until queued GPU work on ``device`` has finished.
+def default_device() -> str:
+    """Return the best available device as a string (compatibility API)."""
+    return str(get_device("auto"))
 
-    CUDA and MPS launch kernels asynchronously, so a wall-clock timer around a
-    forward pass would otherwise measure only the launch, not the compute.
-    No-op on CPU.
-    """
+
+def synchronize(device: DeviceLike) -> None:
+    """Block until queued GPU work on ``device`` has finished."""
     dev = torch.device(device) if device is not None else None
     if dev is None:
         return
@@ -93,7 +90,7 @@ def synchronize(device: DeviceLike) -> None:
 
 
 def describe_device(device: DeviceLike = "auto") -> str:
-    """Human-readable one-liner, e.g. for printing at the top of a notebook."""
+    """Human-readable one-liner for the resolved device."""
     dev = get_device(device)
     if dev.type == "cuda":
         idx = dev.index if dev.index is not None else torch.cuda.current_device()
