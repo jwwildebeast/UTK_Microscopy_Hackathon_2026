@@ -30,7 +30,7 @@ build/
 dist/
 
 # Model artifacts / experiment outputs
-checkpoints/
+#checkpoints/
 runs/
 wandb/
 mlruns/
