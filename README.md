@@ -60,8 +60,9 @@ Run the notebooks in `notebooks/` in order:
 2. **`02_train_baseline_model.ipynb`** — trains the CNN on synthetic data and saves `checkpoints/displacement_net.pt`.
 3. **`03_benchmark_and_demo.ipynb`** — benchmarks the classical baseline vs. the trained CNN on a synthetic validation set (accuracy + speed), then runs both methods on the 4 real sample images and visualizes displacement, strain, derived quantities (principal/von Mises), and confidence.
 4. **`04_live_pipeline_demo.ipynb`** — runs `aidic.pipeline.run_live_pipeline` on each real pair as a reference image plus a one-frame "sequence" of current images, exercising the same code path a real multi-frame test would use (see **Known limitations**, finding 7, for why it's one frame, not several).
+5. **`05_new_image_pair_demo.ipynb`** — runs both methods on a third real pair (`new_imgs/Corum_DIC_Before.tif` / `Corum_DIC_After.tif`), a genuine airbrushed speckle pattern rather than the original two pairs' natural slip-line texture. Classical and the CNN agree reasonably well here, and classical confidence is noticeably better (~0.2-0.24) than on the original pairs (~0.03-0.08) — consistent with a designed speckle pattern correlating more cleanly than natural texture.
 
-Benchmark numbers and the real-pair visualizations are produced live in notebooks 03/04's output cells (not pre-baked into this repo); `checkpoints/training_history.json` records the training run's loss curve and wall-clock time. The validation set in step 3 uses a different random seed than training but draws from the same 2 reference images, so it checks generalization to unseen crops/warps, not to unseen specimens.
+Benchmark numbers and the real-pair visualizations are produced live in notebooks 03/04/05's output cells (not pre-baked into this repo); `checkpoints/training_history.json` records the training run's loss curve and wall-clock time. The validation set in step 3 uses a different random seed than training but draws from the same 2 reference images, so it checks generalization to unseen crops/warps, not to unseen specimens.
 
 ## Results
 
@@ -83,10 +84,11 @@ Note that the 23.4ms/image above is the CNN's forward pass alone (what the bench
 ## Repository Contents
 
 - `AI_DIC/` — reference/test microscopy images and the AI-DIC task description (the only provided challenge materials)
+- `new_imgs/` — a third real image pair (`Corum_DIC_Before.tif` / `Corum_DIC_After.tif`), used in notebook 05
 - `assets/` — hackathon prompt image/PDF and problem-description screenshot
 - `src/aidic/` — the package: image I/O, strain/metric math, synthetic data generator, classical baseline, torch dataset, CNN model, training loop, calibration, visualization, benchmark harness
 - `tests/` — unit tests for every module above
-- `notebooks/` — the four notebooks described above
+- `notebooks/` — the five notebooks described above
 - `docs/` — the design doc and implementation plan this work was built from
 
 ## Known limitations / what's next

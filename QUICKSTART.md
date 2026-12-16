@@ -34,6 +34,7 @@ Run the notebooks in `notebooks/` in order (`jupyter notebook` or `jupyter nbcon
 2. **`02_train_baseline_model.ipynb`** — trains the CNN from scratch (~2 hours on an Apple Silicon GPU; see the README's **Results** section for exact numbers) and saves `checkpoints/displacement_net.pt`. **Skip this step if a checkpoint already exists in the repo** — steps 3 and 4 just load whatever's there.
 3. **`03_benchmark_and_demo.ipynb`** — benchmarks the classical baseline vs. the CNN on synthetic data, then runs both on the 4 provided real images.
 4. **`04_live_pipeline_demo.ipynb`** — runs the live per-frame pipeline (CNN + confidence/fallback + strain) on the real images.
+5. **`05_new_image_pair_demo.ipynb`** — runs both methods on a third real pair in `new_imgs/`; a useful reference if you're about to try your own images (step 5 below), since it's a worked example of the same workflow on data this project wasn't originally built around.
 
 ## 4. The fastest way to sanity-check a new image pair: no training required
 
