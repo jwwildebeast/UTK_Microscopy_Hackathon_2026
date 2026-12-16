@@ -11,3 +11,23 @@ def test_train_smoke_runs_and_loss_decreases(tmp_path):
     )
     assert history["loss"][-1] < history["loss"][0]
     assert ckpt.exists()
+
+def test_train_forwards_displacement_params_to_dataset(monkeypatch, tmp_path):
+    captured = {}
+    import aidic.train as train_mod
+    orig_dataset = train_mod.SyntheticDICDataset
+
+    class SpyDataset(orig_dataset):
+        def __init__(self, *args, **kwargs):
+            captured.update(kwargs)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(train_mod, "SyntheticDICDataset", SpyDataset)
+    ckpt = tmp_path / "model.pt"
+    train(
+        reference_paths=REFS, epochs=1, batch_size=4, patch_size=64,
+        dataset_length=8, device="cpu", checkpoint_path=str(ckpt),
+        max_disp_px=40.0, length_scale_px=100.0,
+    )
+    assert captured["max_disp_px"] == 40.0
+    assert captured["length_scale_px"] == 100.0
