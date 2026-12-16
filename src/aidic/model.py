@@ -71,8 +71,19 @@ def load_checkpoint(checkpoint_path, device="auto") -> "DisplacementNet":
     return model.to(device)
 
 
-def displacement_loss(pred: torch.Tensor, target: torch.Tensor, smoothness_weight: float = 0.1) -> torch.Tensor:
-    data_term = torch.mean(torch.abs(pred - target))
+def displacement_loss(
+    pred: torch.Tensor,
+    target: torch.Tensor,
+    smoothness_weight: float = 0.1,
+    valid: torch.Tensor | None = None,
+) -> torch.Tensor:
+    # valid (B, H, W), 1 = displacement defined: pixels inside an opened crack
+    # gap have no material, so their target is meaningless and is excluded.
+    if valid is None:
+        data_term = torch.mean(torch.abs(pred - target))
+    else:
+        w = valid.unsqueeze(1).expand_as(pred)
+        data_term = (torch.abs(pred - target) * w).sum() / w.sum().clamp_min(1.0)
     grad_y = torch.abs(pred[:, :, 1:, :] - pred[:, :, :-1, :]).mean()
     grad_x = torch.abs(pred[:, :, :, 1:] - pred[:, :, :, :-1]).mean()
     smoothness_term = grad_y + grad_x

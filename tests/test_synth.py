@@ -98,3 +98,60 @@ def test_v5_covers_small_and_large_displacements_shifts_and_cracks():
     assert (peaks > 20).mean() > 0.1          # ...and still large motion
     assert np.mean(np.array(mean_shifts) > 5) > 0.3   # many samples dominated by a rigid shift
     assert 0.2 < cracked / 200 < 0.6          # crack examples are common but not universal
+
+
+# ---- v6: cracks that open render a visible gap; displacement there is masked ----
+
+@pytest.mark.parametrize("seed,expected", [(5, "ee252dd932bd276d"), (11, "ef155a13288c4418"), (23, "933c36e447c2c48d")])
+def test_v5_config_output_is_unchanged(seed, expected):
+    crop = np.random.default_rng(4).random((128, 128)).astype(np.float32)
+    s = make_synthetic_pair(crop, np.random.default_rng(seed), max_disp_px=30.0, length_scale_px=80.0,
+                            config=SynthConfig.v5())
+    assert _digest(s) == expected
+
+def test_every_sample_has_a_valid_mask_all_true_without_a_gap():
+    crop = np.random.default_rng(4).random((96, 96)).astype(np.float32)
+    for cfg in (None, SynthConfig.v5()):
+        s = make_synthetic_pair(crop, np.random.default_rng(0), max_disp_px=10.0, length_scale_px=30.0, config=cfg)
+        assert s["valid"].shape == (96, 96) and s["valid"].dtype == np.float32
+        assert s["valid"].min() == 1.0
+
+def _v6_cracked_samples(n=60, size=160):
+    crop = np.full((size, size), 0.7, dtype=np.float32) + 0.2 * np.random.default_rng(4).random((size, size)).astype(np.float32)
+    out = []
+    for seed in range(n):
+        s = make_synthetic_pair(crop, np.random.default_rng(seed), max_disp_px=20.0, length_scale_px=60.0,
+                                config=SynthConfig.v6())
+        if (s["valid"] == 0).any():
+            out.append(s)
+    return out
+
+def test_v6_opened_cracks_render_a_dark_gap_marked_invalid():
+    samples = _v6_cracked_samples()
+    assert 0.15 < len(samples) / 60 < 0.6            # crack_prob 0.35
+    for s in samples:
+        gap = s["valid"] == 0
+        # the gap is dark in the current image, the surrounding material is not
+        assert s["I1"][gap].mean() < s["I1"][~gap].mean() - 0.25
+        # the gap is a thin strip, not a large region
+        assert gap.mean() < 0.2
+
+def test_v6_crack_faces_separate_not_interpenetrate():
+    # opening-only: across the crack the displacement jump must point away from the line
+    from aidic.synth import inject_opening_crack
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        z = np.zeros((120, 120), dtype=np.float32)
+        u, v, (cx, cy, dx, dy) = inject_opening_crack(z, z, rng, opening_range_px=(2.0, 6.0), max_slide_px=3.0)
+        nx, ny = dy, -dx                                    # direction in which the line distance increases
+        jump_u = u[(np.mgrid[0:120, 0:120][1] - cx) * dy - (np.mgrid[0:120, 0:120][0] - cy) * dx > 0].mean()
+        jump_v = v[(np.mgrid[0:120, 0:120][1] - cx) * dy - (np.mgrid[0:120, 0:120][0] - cy) * dx > 0].mean()
+        opening = jump_u * nx + jump_v * ny
+        assert 2.0 - 1e-5 <= opening <= 6.0 + 1e-5
+
+def test_v6_total_displacement_never_exceeds_max_disp():
+    crop = np.random.default_rng(4).random((160, 160)).astype(np.float32)
+    for seed in range(40):
+        s = make_synthetic_pair(crop, np.random.default_rng(seed), max_disp_px=12.0, length_scale_px=40.0,
+                                config=SynthConfig.v6())
+        assert np.abs(s["u"]).max() <= 12.0 + 1e-5 and np.abs(s["v"]).max() <= 12.0 + 1e-5

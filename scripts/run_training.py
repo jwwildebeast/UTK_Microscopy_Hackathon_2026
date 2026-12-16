@@ -43,10 +43,11 @@ def main() -> None:
     )
     parser.add_argument(
         "--synth",
-        choices=["v4", "v5"],
+        choices=["v4", "v5", "v6"],
         default="v4",
         help="synthetic-data generator: v4 (shipped checkpoint) or v5 (+ rigid shifts, "
-        "uniform stretch/shear/rotation, random load level, more cracks)",
+        "uniform stretch/shear/rotation, random load level, more cracks) or v6 (v5 + opening "
+        "cracks rendered as a visible gap, masked out of the loss)",
     )
     parser.add_argument(
         "--extra-reference",
@@ -65,7 +66,7 @@ def main() -> None:
 
     device = get_device(args.device)
     refs = REFS + [str(Path(p).resolve()) for p in args.extra_reference]
-    synth_config = SynthConfig.v5() if args.synth == "v5" else None
+    synth_config = {"v4": None, "v5": SynthConfig.v5(), "v6": SynthConfig.v6()}[args.synth]
     ckpt = CHECKPOINT_DIR / f"{args.name}.pt"
     history_path = CHECKPOINT_DIR / (
         "training_history.json" if args.name == "displacement_net" else f"{args.name}_history.json"
