@@ -16,8 +16,16 @@ def train(
     device: str = "mps",
     checkpoint_path: str = "checkpoints/displacement_net.pt",
     dataset_length: int = 4000,
+    max_disp_px: float = 6.0,
+    length_scale_px: float = 60.0,
 ) -> dict:
-    dataset = SyntheticDICDataset(reference_paths, patch_size=patch_size, length=dataset_length)
+    dataset = SyntheticDICDataset(
+        reference_paths,
+        patch_size=patch_size,
+        length=dataset_length,
+        max_disp_px=max_disp_px,
+        length_scale_px=length_scale_px,
+    )
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
 
     model = DisplacementNet().to(device)

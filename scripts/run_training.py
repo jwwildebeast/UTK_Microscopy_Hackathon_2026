@@ -18,6 +18,8 @@ if __name__ == "__main__":
         dataset_length=4000,
         device="mps",
         checkpoint_path="checkpoints/displacement_net.pt",
+        max_disp_px=30.0,
+        length_scale_px=80.0,
     )
     elapsed_s = time.time() - start
     result = {"loss": history["loss"], "elapsed_s": elapsed_s}
