@@ -20,7 +20,13 @@ Training defaults to `device="mps"` (Apple Silicon GPU); on other hardware, pass
 pytest -q
 ```
 
-You should see `60 passed`. If `import aidic` fails even though the install succeeded, set `PYTHONPATH` explicitly instead of relying on the editable install:
+You should see `60 passed`. If `import aidic` fails with `ModuleNotFoundError` even though `pip show aidic` reports it installed, and your `.venv` lives under `~/Documents` (or another iCloud Drive-synced folder): iCloud can set the macOS "hidden" file flag on files inside `.venv/lib/.../site-packages`, including the editable install's `.pth` file. Python 3.13+ silently skips any `.pth` file with that flag set (a deliberate security change in `site.py`), so the editable install's path never makes it onto `sys.path`. Fix:
+
+```bash
+chflags -R nohidden .venv
+```
+
+iCloud's sync can re-apply the flag later, so this may need rerunning. The more durable fix is keeping `.venv` outside any iCloud-synced folder. If that's not the cause, fall back to `PYTHONPATH` instead of relying on the editable install:
 
 ```bash
 PYTHONPATH=$(pwd)/src pytest -q
