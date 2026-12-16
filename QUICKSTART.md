@@ -6,6 +6,8 @@ This gets you from a fresh clone to running AI-DIC on the provided sample images
 
 Requires Python 3.11+. Works on Linux and macOS. Run these from the repo root:
 
+macOS / Linux:
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -21,7 +23,24 @@ python -c "import torch; print(torch.__version__, torch.cuda.is_available())"   
 
 The device is picked automatically wherever it matters (`aidic.device.default_device()`: NVIDIA GPU `cuda` > Apple Silicon `mps` > `cpu`); pass `device=...` explicitly to override it.
 
-`requirements.txt` pins the exact versions of everything else (`pip install -r requirements.txt`, from the repo root); it deliberately leaves `torch` unpinned so you can install the build for your hardware as above.
+`requirements.txt` pins the tested direct dependencies (`pip install -r requirements.txt`, from the repo root); it deliberately leaves `torch` unpinned so you can install the build for your hardware as above.
+
+Windows (PowerShell):
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+# Only if you have an NVIDIA GPU: install a CUDA build of PyTorch first.
+# Get the exact command for your CUDA version from https://pytorch.org/get-started/locally/
+pip install torch --index-url https://download.pytorch.org/whl/cu126
+pip install -e .
+```
+
+The code picks hardware automatically: `device="auto"` (the default everywhere) uses an NVIDIA GPU if present, then an Apple Silicon GPU, then the CPU. Pass `device="cpu"`, `"cuda"` or `"mps"` to choose yourself, or set the environment variable `AIDIC_DEVICE=cpu` to override without editing code. If you ask for a backend that isn't available, you get a warning and the best available one is used. To see what will be used:
+
+```bash
+python -c "from aidic.device import describe_device; print(describe_device())"
+```
 
 ## 2. Verify the install
 
@@ -29,10 +48,11 @@ The device is picked automatically wherever it matters (`aidic.device.default_de
 pytest -q
 ```
 
-You should see `65 passed`. If `import aidic` fails even though the install succeeded, set `PYTHONPATH` explicitly instead of relying on the editable install:
+You should see `81 passed`. If `import aidic` fails even though the install succeeded, set `PYTHONPATH` explicitly instead of relying on the editable install:
 
 ```bash
-PYTHONPATH=$(pwd)/src pytest -q
+PYTHONPATH=$(pwd)/src pytest -q            # macOS / Linux
+$env:PYTHONPATH="$PWD\src"; pytest -q      # Windows PowerShell
 ```
 
 ## 3. Try it on the provided sample images
@@ -40,7 +60,7 @@ PYTHONPATH=$(pwd)/src pytest -q
 Run the notebooks in `notebooks/` in order (`jupyter notebook` or `jupyter nbconvert --execute`):
 
 1. **`01_synthetic_data_demo.ipynb`** — generates and visualizes a few synthetic training pairs. No checkpoint needed.
-2. **`02_train_baseline_model.ipynb`** — plots the training curve. The training itself is run beforehand with `python scripts/run_training.py`, which writes `checkpoints/displacement_net.pt` and `checkpoints/training_history.json` (the notebook reads the latter). The checkpoint is not committed to git, so a fresh clone needs this step before notebooks 03–05. It auto-detects the device; `--device cuda:1` picks a specific GPU and `--num-workers N` sets how many CPU processes generate the synthetic training data (default: up to 8) — that data generation, not the GPU, is the bottleneck. Took ~2 hours single-process on an Apple Silicon GPU; see the README's **Results** section.
+2. **Train, then `02_train_baseline_model.ipynb`** — run `python scripts/run_training.py` from the repo root to train the CNN from scratch (~2 hours on an Apple M2 Max GPU; much longer on CPU alone). It writes `checkpoints/displacement_net.pt` and `checkpoints/training_history.json`; the notebook plots the latter. The device is auto-detected, and `--num-workers N` controls parallel synthetic-data generation (default: up to 8). **Skip training if you already have a checkpoint**; it is gitignored, and notebooks 03–05 load whatever is present.
 3. **`03_benchmark_and_demo.ipynb`** — benchmarks the classical baseline vs. the CNN on synthetic data, then runs both on the 4 provided real images.
 4. **`04_live_pipeline_demo.ipynb`** — runs the live per-frame pipeline (CNN + confidence/fallback + strain) on the real images.
 5. **`05_new_image_pair_demo.ipynb`** — runs both methods on a third real pair in `new_imgs/`; a useful reference if you're about to try your own images (step 5 below), since it's a worked example of the same workflow on data this project wasn't originally built around.
@@ -99,10 +119,10 @@ def upsample_grid(field, out_shape):
 ref = center_crop(load_grayscale("path/to/reference.tif"), 512)  # 512 is divisible by 16
 cur = center_crop(load_grayscale("path/to/current.tif"), 512)
 
-model = load_checkpoint("checkpoints/displacement_net.pt", device="cpu")
+model = load_checkpoint("checkpoints/displacement_net.pt", device="auto")  # GPU if available, else CPU
 model.eval()
 
-result = process_frame(model, "cpu", ref, cur, step=32, subset=64, search=16)
+result = process_frame(model, "auto", ref, cur, step=32, subset=64, search=16)
 
 print(f"mean u: {result['u'].mean():.2f} px, mean v: {result['v'].mean():.2f} px")
 print(f"runtime: {result['runtime_ms']:.1f} ms")
@@ -136,7 +156,7 @@ from aidic.train import train
 train(
     reference_paths=["path/to/your/reference1.tif", "path/to/your/reference2.tif"],
     epochs=15,
-    device="cpu",  # or "cuda" (NVIDIA GPU) / "mps" (Apple Silicon); omit to auto-detect
+    device="auto",  # or "cuda" / "mps" / "cpu"
     num_workers=8,  # parallel synthetic-data generation; 0 = single process
     checkpoint_path="checkpoints/my_model.pt",
     max_disp_px=<your estimated max displacement in pixels>,

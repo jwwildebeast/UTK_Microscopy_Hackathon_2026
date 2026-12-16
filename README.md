@@ -45,19 +45,23 @@ Beyond the two core methods, three more pieces close gaps against the task brief
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate          # Windows (PowerShell): .venv\Scripts\Activate.ps1
 pip install -e .
-pytest -q   # 65 tests, all unit-level (device selection, strain math, synthetic data, classical baseline, dataset, model, training smoke test, benchmark harness, confidence/fallback, live pipeline)
+pytest -q   # 81 tests, all unit-level (strain math, synthetic data, classical baseline, dataset, model, training smoke test, benchmark harness, confidence/fallback, live pipeline, device selection)
 ```
 
-Requires PyTorch; runs on Linux and macOS. The device is auto-detected (`aidic.device.default_device()`: NVIDIA GPU `cuda` > Apple Silicon `mps` > `cpu`) by `scripts/run_training.py` and `aidic.train.train()`; pass `--device` / `device=` to override. On Linux with an NVIDIA GPU, install the `torch` build matching your driver's CUDA version (see [`QUICKSTART.md`](QUICKSTART.md), step 1). The trained checkpoint is not committed, so run `python scripts/run_training.py` once on a fresh clone before notebooks 03–05. If `import aidic` fails after a fresh shell despite `pip install -e .` having succeeded, re-run `pip install -e .` or pass an explicit `PYTHONPATH=<absolute path to src>` — the editable install's `.pth` file has been observed to intermittently stop being processed between separate shell invocations in sandboxed environments; this is an environment quirk, not a project bug.
+Requires PyTorch. The code is hardware-agnostic: every function that takes a `device` argument (`train`, `run_benchmark`, `load_checkpoint`, `process_frame`, `run_live_pipeline`) defaults to `device="auto"`, which picks an NVIDIA GPU (`cuda`) if present, then an Apple Silicon GPU (`mps`), then the CPU (see `src/aidic/device.py`). You can also pass `"cuda"`, `"cuda:1"`, `"mps"` or `"cpu"` explicitly; if that backend isn't available, the code warns and uses the best one that is, so the same notebooks run unchanged on Windows, Linux and macOS. To force a backend without editing code, set the `AIDIC_DEVICE` environment variable (e.g. `AIDIC_DEVICE=cpu`). Checkpoints are saved with CPU tensors, so one trained on any backend loads on any other.
+
+**NVIDIA GPU on Windows/Linux:** install the CUDA build that matches your driver using the command from <https://pytorch.org/get-started/locally/> (e.g. `pip install torch --index-url https://download.pytorch.org/whl/cu126`), then install this project. Check with `python -c "from aidic.device import describe_device; print(describe_device())"`.
+
+The trained checkpoint is not committed, so run `python scripts/run_training.py` once on a fresh clone before notebooks 03–05. If `import aidic` fails after a fresh shell despite `pip install -e .` having succeeded, re-run `pip install -e .` or pass an explicit `PYTHONPATH=<absolute path to src>` — the editable install's `.pth` file has been observed to intermittently stop being processed between separate shell invocations in sandboxed environments; this is an environment quirk, not a project bug.
 
 ## Reproducing
 
 Run the notebooks in `notebooks/` in order:
 
 1. **`01_synthetic_data_demo.ipynb`** — generates and visualizes a few synthetic `(I0, I1, ground-truth u, v)` training pairs.
-2. **`02_train_baseline_model.ipynb`** — trains the CNN on synthetic data and saves `checkpoints/displacement_net.pt`.
+2. **`02_train_baseline_model.ipynb`** — plots the loss curve from a training run. Train first with `python scripts/run_training.py` from the repo root (auto-detects GPU/CPU; `--device`, `--epochs`, `--num-workers` options available), which saves `checkpoints/displacement_net.pt` and `checkpoints/training_history.json`.
 3. **`03_benchmark_and_demo.ipynb`** — benchmarks the classical baseline vs. the trained CNN on a synthetic validation set (accuracy + speed), then runs both methods on the 4 real sample images and visualizes displacement, strain, derived quantities (principal/von Mises), and confidence.
 4. **`04_live_pipeline_demo.ipynb`** — runs `aidic.pipeline.run_live_pipeline` on each real pair as a reference image plus a one-frame "sequence" of current images, exercising the same code path a real multi-frame test would use (see **Known limitations**, finding 7, for why it's one frame, not several).
 5. **`05_new_image_pair_demo.ipynb`** — runs both methods on a third real pair (`new_imgs/Corum_DIC_Before.tif` / `Corum_DIC_After.tif`), a genuine airbrushed speckle pattern rather than the original two pairs' natural slip-line texture. Classical and the CNN agree reasonably well here, and classical confidence is noticeably better (~0.2-0.24) than on the original pairs (~0.03-0.08) — consistent with a designed speckle pattern correlating more cleanly than natural texture.

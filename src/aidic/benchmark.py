@@ -3,8 +3,17 @@ import torch
 
 from aidic.classical import correlate_grid
 from aidic.dataset import SyntheticDICDataset
+from aidic.device import DeviceLike, get_device, synchronize
 from aidic.metrics import end_point_error, timed
 from aidic.model import DisplacementNet
+
+
+def _forward_synced(model, inputs, device):
+    # GPU backends run asynchronously: without a sync, timed() would measure
+    # only the kernel launch, making CUDA/MPS look unrealistically fast.
+    out = model(inputs)
+    synchronize(device)
+    return out
 
 
 def run_benchmark(
@@ -12,10 +21,11 @@ def run_benchmark(
     reference_paths: list[str],
     n_samples: int = 50,
     patch_size: int = 256,
-    device: str = "cpu",
+    device: DeviceLike = "auto",
     max_disp_px: float = 6.0,
     length_scale_px: float = 60.0,
 ) -> dict:
+    device = get_device(device)
     dataset = SyntheticDICDataset(
         reference_paths,
         patch_size=patch_size,
@@ -34,6 +44,15 @@ def run_benchmark(
     search = max(2, int(np.ceil(max_disp_px)) + 2)
     subset = max(16, patch_size // 4, 2 * (search + 8))
     step = max(4, subset // 2)
+
+    # One untimed warm-up pass: the first GPU call pays one-off kernel
+    # compilation/allocation costs that aren't representative per-image latency.
+    if device.type != "cpu" and n_samples > 0:
+        warm = dataset[0]
+        with torch.no_grad():
+            _forward_synced(
+                model, torch.cat([warm["I0"], warm["I1"]], dim=0).unsqueeze(0).to(device), device
+            )
 
     classical_epes, classical_ms = [], []
     learned_epes, learned_ms = [], []
@@ -54,7 +73,7 @@ def run_benchmark(
 
         inputs = torch.cat([sample["I0"], sample["I1"]], dim=0).unsqueeze(0).to(device)
         with torch.no_grad():
-            pred, pred_ms = timed(model, inputs)
+            pred, pred_ms = timed(_forward_synced, model, inputs, device)
         pred_u = pred[0, 0].cpu().numpy()
         pred_v = pred[0, 1].cpu().numpy()
         learned_epes.append(end_point_error(pred_u, pred_v, gt_u, gt_v))
