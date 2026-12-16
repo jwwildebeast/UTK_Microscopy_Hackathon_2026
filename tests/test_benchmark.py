@@ -25,7 +25,7 @@ def test_run_benchmark_forwards_displacement_params_to_dataset(monkeypatch):
     monkeypatch.setattr(benchmark_mod, "SyntheticDICDataset", SpyDataset)
     model = DisplacementNet(base_channels=8)
     run_benchmark(
-        model, REFS, n_samples=4, patch_size=128, device="cpu",
+        model, REFS, n_samples=4, patch_size=256, device="cpu",
         max_disp_px=30.0, length_scale_px=80.0,
     )
     assert captured["max_disp_px"] == 30.0

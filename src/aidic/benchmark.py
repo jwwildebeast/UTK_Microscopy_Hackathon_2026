@@ -27,9 +27,13 @@ def run_benchmark(
     model = model.to(device)
     model.eval()
 
-    subset = max(16, patch_size // 4)
+    # search must leave a comfortable margin under subset // 2 (classical.py
+    # rejects configurations that don't, since FFT phase correlation aliases
+    # beyond that range) — size subset from max_disp_px first, patch_size only
+    # as a floor.
+    search = max(2, int(np.ceil(max_disp_px)) + 2)
+    subset = max(16, patch_size // 4, 2 * (search + 8))
     step = max(4, subset // 2)
-    search = max(2, subset // 4, int(np.ceil(max_disp_px)) + 2)
 
     classical_epes, classical_ms = [], []
     learned_epes, learned_ms = [], []

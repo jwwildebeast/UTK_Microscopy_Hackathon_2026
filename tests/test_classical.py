@@ -39,3 +39,18 @@ def test_correlate_grid_recovers_uniform_shift():
 def test_correlate_grid_raises_on_shape_mismatch():
     with pytest.raises(ValueError):
         correlate_grid(REF, REF[:-10, :-10])
+
+def test_correlate_grid_rejects_search_too_close_to_subset_capture_range():
+    # FFT phase correlation can only ever resolve displacement within
+    # +/-subset/2 before it wraps around; a search larger than that is a
+    # misconfiguration that guarantees some points silently alias.
+    with pytest.raises(ValueError):
+        correlate_grid(REF, REF, step=32, subset=64, search=32)
+
+def test_correlate_grid_flags_aliased_displacement_as_low_confidence():
+    # True displacement (34px) exceeds the subset=64 capture range
+    # (+/-32px), so it wraps to a plausible-looking -30px. The result must
+    # not be reported with the same confidence as a genuine measurement.
+    shifted = nd_shift(REF, (0, 34), order=3, mode="reflect")
+    result = correlate_grid(REF, shifted, step=64, subset=64, search=20)
+    assert result["confidence"].mean() < 0.1

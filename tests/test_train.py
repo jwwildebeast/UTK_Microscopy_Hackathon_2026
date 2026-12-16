@@ -1,4 +1,5 @@
 import os
+import torch
 from aidic.train import train
 
 REFS = ["AI_DIC/Referenz 2500 oben.bmp", "AI_DIC/Referenz oben.tif"]
@@ -11,6 +12,9 @@ def test_train_smoke_runs_and_loss_decreases(tmp_path):
     )
     assert history["loss"][-1] < history["loss"][0]
     assert ckpt.exists()
+    saved = torch.load(ckpt, map_location="cpu")
+    assert saved["max_disp_px"] == 6.0
+    assert "model_state_dict" in saved
 
 def test_train_forwards_displacement_params_to_dataset(monkeypatch, tmp_path):
     captured = {}

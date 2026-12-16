@@ -10,6 +10,20 @@ def test_uniform_stretch():
     assert np.allclose(s["eyy"][core], 0.0, atol=1e-3)
     assert np.allclose(s["exy"][core], 0.0, atol=1e-3)
 
+def test_strain_is_scale_invariant_to_pixel_size():
+    # u, v are already in pixel units, and the gradient step is implicitly
+    # 1 pixel, so du/dx is already a dimensionless strain. A physical
+    # calibration factor (um/px) must not rescale it: strain is the same
+    # whether or not the image happens to be calibrated to physical units.
+    y, x = np.mgrid[0:50, 0:50].astype(np.float32)
+    u, v = 0.01 * x, np.zeros_like(x)
+    s_uncalibrated = displacement_to_strain(u, v)
+    s_calibrated = displacement_to_strain(u, v, pixel_size=10.0 / 270.0)
+    core = (slice(5, -5), slice(5, -5))
+    assert np.allclose(s_calibrated["exx"][core], s_uncalibrated["exx"][core])
+    assert np.allclose(s_calibrated["eyy"][core], s_uncalibrated["eyy"][core])
+    assert np.allclose(s_calibrated["exy"][core], s_uncalibrated["exy"][core])
+
 def test_simple_shear():
     y, x = np.mgrid[0:50, 0:50].astype(np.float32)
     u, v = 0.02 * y, np.zeros_like(y)

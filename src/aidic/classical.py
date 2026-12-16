@@ -50,6 +50,13 @@ def grid_points(image_shape: tuple[int, int], step: int, margin: int) -> np.ndar
 def correlate_grid(ref: np.ndarray, cur: np.ndarray, step: int = 32, subset: int = 64, search: int = 12) -> dict:
     if ref.shape != cur.shape:
         raise ValueError(f"ref and cur must have the same shape, got {ref.shape} and {cur.shape}")
+    if search >= subset // 2:
+        raise ValueError(
+            f"search ({search}) must be strictly less than subset // 2 ({subset // 2}): "
+            "FFT phase correlation can only resolve displacement within +/-subset/2 "
+            "before it wraps around, so a search this large guarantees silent aliasing "
+            "for any true displacement near or beyond that range. Use a larger subset."
+        )
 
     start = time.perf_counter()
     half_sub = subset // 2
@@ -65,6 +72,12 @@ def correlate_grid(ref: np.ndarray, cur: np.ndarray, step: int = 32, subset: int
         ref_patch = ref[y - half_sub : y + half_sub, x - half_sub : x + half_sub]
         cur_patch = cur[y - half_sub : y + half_sub, x - half_sub : x + half_sub]
         dx, dy, conf = phase_correlation_shift(ref_patch, cur_patch)
+        if abs(dx) >= search or abs(dy) >= search:
+            # A measurement at or beyond the configured search range cannot be
+            # distinguished from a wrapped alias of a true displacement beyond
+            # the subset's +/-subset/2 capture range: flag it as unreliable
+            # rather than silently reporting a plausible-looking wrong answer.
+            conf = 0.0
         us[i] = dx
         vs[i] = dy
         confidence[i] = conf
