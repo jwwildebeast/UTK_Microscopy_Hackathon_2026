@@ -12,7 +12,9 @@ Source file: `assets/Mic_Hack03_2026.pdf`
 
 ![Problem description screenshot](<assets/Screenshot 2026-12-15 at 6.56.56 PM.png>)
 
-Full task brief: [`AI_DIC/Task_Description_AI_DIC.pdf`](AI_DIC/Task_Description_AI_DIC.pdf).
+## Full Task Description
+
+Read the complete problem statement here: [AI_DIC/Task_Description_AI_DIC.pdf](AI_DIC/Task_Description_AI_DIC.pdf).
 
 ## Problem
 
