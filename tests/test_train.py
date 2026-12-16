@@ -35,3 +35,24 @@ def test_train_forwards_displacement_params_to_dataset(monkeypatch, tmp_path):
     )
     assert captured["max_disp_px"] == 40.0
     assert captured["length_scale_px"] == 100.0
+
+def test_train_default_device_is_auto_detected(monkeypatch, tmp_path):
+    # train() must not hard-code a platform-specific device (it used to
+    # default to Apple's "mps", which fails on Linux/Windows).
+    import aidic.train as train_mod
+    monkeypatch.setattr(train_mod, "default_device", lambda: "cpu")
+    ckpt = tmp_path / "model.pt"
+    train(reference_paths=REFS, epochs=1, batch_size=4, patch_size=64,
+          dataset_length=4, checkpoint_path=str(ckpt))
+    assert ckpt.exists()
+
+def test_train_with_worker_processes_matches_single_process(tmp_path):
+    # Samples are seeded by index, so parallel data loading must not change
+    # what the model is trained on.
+    kwargs = dict(reference_paths=REFS, epochs=1, batch_size=4, patch_size=64,
+                  dataset_length=8, device="cpu", shuffle=False)
+    torch.manual_seed(0)
+    h0 = train(checkpoint_path=str(tmp_path / "a.pt"), num_workers=0, **kwargs)
+    torch.manual_seed(0)
+    h2 = train(checkpoint_path=str(tmp_path / "b.pt"), num_workers=2, **kwargs)
+    assert abs(h0["loss"][0] - h2["loss"][0]) < 1e-5

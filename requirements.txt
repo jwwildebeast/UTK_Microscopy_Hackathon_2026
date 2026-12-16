@@ -1,6 +1,6 @@
--e git+https://github.com/jwwildebeast/UTK_Microscopy_Hackathon_2026.git@9314d2dd2765a54ec2f18e89fba0b2ea1ca0caad#egg=aidic
+-e .
 anyio==4.16.0
-appnope==1.0.0
+appnope==1.0.0; sys_platform == "darwin"
 argon2-cffi==25.1.0
 argon2-cffi-bindings==26.2.0
 arrow==1.4.0
@@ -101,7 +101,10 @@ soupsieve==4.1.5
 stack-data==0.6.3
 sympy==1.14.0
 terminado==0.19.0
-torch==2.15.0
+# torch is intentionally unpinned: install the build that matches your hardware.
+# NVIDIA GPU: pick the CUDA build your driver supports (check `nvidia-smi`), e.g. for CUDA 12.6:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu126
+torch
 tornado==6.6.2
 tqdm==4.70.2
 traitlets==5.16.1

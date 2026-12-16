@@ -10,7 +10,7 @@ Source file: `assets/Mic_Hack03_2026.pdf`
 
 ## Problem Description Screenshot
 
-![Problem description screenshot](<assets/Screenshot 2026-12-15 at 6.56.56 PM.png>)
+![Problem description screenshot](assets/problem_description_screenshot.png)
 
 ## Full Task Description
 
@@ -47,10 +47,10 @@ Beyond the two core methods, three more pieces close gaps against the task brief
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
-pytest -q   # 60 tests, all unit-level (strain math, synthetic data, classical baseline, dataset, model, training smoke test, benchmark harness, confidence/fallback, live pipeline)
+pytest -q   # 65 tests, all unit-level (device selection, strain math, synthetic data, classical baseline, dataset, model, training smoke test, benchmark harness, confidence/fallback, live pipeline)
 ```
 
-Requires PyTorch. Training defaults to `device="mps"` (Apple Silicon GPU) in `scripts/run_training.py`; there is no automatic fallback, so pass `device="cpu"` explicitly to `aidic.train.train()` on hardware without MPS. If `import aidic` fails after a fresh shell despite `pip install -e .` having succeeded, re-run `pip install -e .` or pass an explicit `PYTHONPATH=<absolute path to src>` — the editable install's `.pth` file has been observed to intermittently stop being processed between separate shell invocations in sandboxed environments; this is an environment quirk, not a project bug.
+Requires PyTorch; runs on Linux and macOS. The device is auto-detected (`aidic.device.default_device()`: NVIDIA GPU `cuda` > Apple Silicon `mps` > `cpu`) by `scripts/run_training.py` and `aidic.train.train()`; pass `--device` / `device=` to override. On Linux with an NVIDIA GPU, install the `torch` build matching your driver's CUDA version (see [`QUICKSTART.md`](QUICKSTART.md), step 1). The trained checkpoint is not committed, so run `python scripts/run_training.py` once on a fresh clone before notebooks 03–05. If `import aidic` fails after a fresh shell despite `pip install -e .` having succeeded, re-run `pip install -e .` or pass an explicit `PYTHONPATH=<absolute path to src>` — the editable install's `.pth` file has been observed to intermittently stop being processed between separate shell invocations in sandboxed environments; this is an environment quirk, not a project bug.
 
 ## Reproducing
 

@@ -20,6 +20,7 @@ def process_frame(
     step: int = 32,
     subset: int = 64,
     search: int = 12,
+    strain_smoothing_px: float = 0.0,
 ) -> dict:
     inputs = torch.from_numpy(np.stack([reference_image, current_image])).unsqueeze(0).float().to(device)
 
@@ -38,7 +39,7 @@ def process_frame(
     )
     confidence_grid = fuse_with_classical_fallback(confidence_result, threshold=confidence_threshold)
 
-    strain = displacement_to_strain(u, v)
+    strain = displacement_to_strain(u, v, smoothing_px=strain_smoothing_px)
     e1, e2 = principal_strains(strain["exx"], strain["eyy"], strain["exy"])
     von_mises = von_mises_strain(strain["exx"], strain["eyy"], strain["exy"])
     runtime_ms = (time.perf_counter() - start) * 1000.0
@@ -70,6 +71,7 @@ def run_live_pipeline(
     step: int = 32,
     subset: int = 64,
     search: int = 12,
+    strain_smoothing_px: float = 0.0,
 ) -> list[dict]:
     results = []
     for i, current_image in enumerate(current_images):
@@ -83,6 +85,7 @@ def run_live_pipeline(
             step=step,
             subset=subset,
             search=search,
+            strain_smoothing_px=strain_smoothing_px,
         )
         result["frame_index"] = i
         results.append(result)
