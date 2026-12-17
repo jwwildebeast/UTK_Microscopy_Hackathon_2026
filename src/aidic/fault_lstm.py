@@ -48,3 +48,15 @@ def load_fault_checkpoint(checkpoint_path, device: str = "auto") -> FaultLSTM:
     )
     model.load_state_dict(checkpoint["model_state_dict"])
     return model.to(device)
+
+
+class FaultLSTMEnsemble:
+    def __init__(self, members: list[FaultLSTM]):
+        self.members = members
+
+    def predict_proba(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        with torch.no_grad():
+            probas = torch.stack([torch.sigmoid(member(x)) for member in self.members])
+        mean_proba = probas.mean(dim=0)
+        std_proba = probas.std(dim=0, unbiased=False)
+        return mean_proba, std_proba
