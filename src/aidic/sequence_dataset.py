@@ -66,6 +66,7 @@ class SyntheticFaultDataset(Dataset):
             max_disp_px_end=self.max_disp_px_end,
             length_scale_px=self.length_scale_px,
             fail_prob=self.fail_prob,
+            crack_region=(pad, pad + ps, pad, pad + ps),
         )
 
         reference = sequence["reference"][pad : pad + ps, pad : pad + ps]

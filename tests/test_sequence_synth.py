@@ -1,5 +1,5 @@
 import numpy as np
-from aidic.sequence_synth import make_synthetic_sequence
+from aidic.sequence_synth import _fixed_crack_direction, make_synthetic_sequence
 
 
 def _crop(seed=0, size=96):
@@ -49,3 +49,37 @@ def test_frames_after_fail_frame_differ_more_from_reference_than_before_it():
     early_diff = np.abs(out["current_frames"][0].astype(np.float32) - ref).mean()
     late_diff = np.abs(out["current_frames"][-1].astype(np.float32) - ref).mean()
     assert late_diff > early_diff
+
+
+def test_fixed_crack_direction_with_region_crosses_that_region():
+    # Without a region constraint, the crack anchor point is sampled anywhere
+    # in the full shape, so for a sizeable fraction of draws the line never
+    # crosses the analyzed region at all (region entirely on one side) --
+    # found via code review, confirmed by Monte Carlo. A `region` argument
+    # should make the line cross that region for all but a negligible,
+    # sub-pixel-grazing fraction of draws (the anchor sits strictly inside
+    # the region at a continuous coordinate, but the region is sampled on an
+    # integer pixel grid, so an extremely rare near-tangent line can still
+    # miss every integer sample by a sub-pixel margin).
+    shape = (96, 96)
+    region = (16, 80, 16, 80)  # matches real usage: pad=16, patch_size=64
+    misses = 0
+    for seed in range(1000):
+        rng = np.random.default_rng(seed)
+        dist, _ = _fixed_crack_direction(shape, rng, region=region)
+        box = dist[region[0]:region[1], region[2]:region[3]]
+        if not (box.min() < 0 < box.max()):
+            misses += 1
+            assert min(abs(box.min()), abs(box.max())) < 2.0, f"seed {seed}: missed region by more than 2px"
+    assert misses / 1000 < 0.01
+
+
+def test_make_synthetic_sequence_accepts_crack_region_kwarg():
+    # Smoke test for the new pass-through: must not raise, and must still
+    # return the same shapes as without it.
+    rng = np.random.default_rng(3)
+    out = make_synthetic_sequence(
+        _crop(size=96), rng, n_frames=8, fail_prob=1.0, crack_region=(40, 56, 40, 56)
+    )
+    assert len(out["current_frames"]) == 8
+    assert out["fail_frame"] is not None

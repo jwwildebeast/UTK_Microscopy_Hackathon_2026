@@ -45,7 +45,15 @@ def train_fault_lstm(
         search=search,
         seed=seed,
     )
-    loader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
+    # Seed both the model's weight initialization and the DataLoader's
+    # shuffle order, so that two calls with the same `seed` are fully
+    # reproducible -- the dataset's own per-item RNG (seed + idx) was already
+    # deterministic, but weight init and shuffle order were not.
+    shuffle_generator = None
+    if seed is not None:
+        torch.manual_seed(seed)
+        shuffle_generator = torch.Generator().manual_seed(seed)
+    loader = DataLoader(dataset, batch_size=batch_size, shuffle=True, generator=shuffle_generator)
 
     model = FaultLSTM(input_size=20, hidden_size=hidden_size, num_layers=num_layers).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)

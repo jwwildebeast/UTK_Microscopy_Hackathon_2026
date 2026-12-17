@@ -3,14 +3,30 @@ import numpy as np
 from aidic.synth import augment_image, smooth_random_field, warp_image
 
 
-def _fixed_crack_direction(shape: tuple[int, int], rng: np.random.Generator) -> tuple[np.ndarray, float]:
+def _fixed_crack_direction(
+    shape: tuple[int, int],
+    rng: np.random.Generator,
+    region: tuple[int, int, int, int] | None = None,
+) -> tuple[np.ndarray, float]:
     # Same small line-distance formula as synth._random_line_distance,
     # reimplemented locally: inject_crack re-randomizes this line on every
     # call, which would make the crack jump to a new location each frame
     # instead of growing in place.
+    #
+    # The anchor point (cx, cy) is sampled from `region` (top, bottom, left,
+    # right) when given, instead of the whole `shape`: the anchor point sits
+    # exactly on the line (distance 0), so anchoring it inside the region
+    # that will actually be analyzed guarantees the line crosses that region
+    # -- without a region constraint, a sizeable fraction of draws place the
+    # whole region entirely on one side of the line, where the "crack"
+    # degenerates into a uniform shift with no local discontinuity at all.
     h, w = shape
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    cx, cy = rng.uniform(0, w), rng.uniform(0, h)
+    if region is None:
+        cx, cy = rng.uniform(0, w), rng.uniform(0, h)
+    else:
+        top, bottom, left, right = region
+        cx, cy = rng.uniform(left, right), rng.uniform(top, bottom)
     dx, dy = rng.normal(size=2)
     norm = np.hypot(dx, dy)
     if norm < 1e-12:
@@ -32,13 +48,14 @@ def make_synthetic_sequence(
     fail_prob: float = 0.5,
     fail_horizon_frac: tuple[float, float] = (0.5, 0.9),
     crack_growth_px: float = 0.6,
+    crack_region: tuple[int, int, int, int] | None = None,
 ) -> dict:
     u_dir, v_dir = smooth_random_field(reference_crop.shape, 1.0, length_scale_px, rng)
 
     fails = rng.random() < fail_prob
     fail_frame = int(round(rng.uniform(*fail_horizon_frac) * n_frames)) if fails else None
 
-    crack_dist, crack_angle = _fixed_crack_direction(reference_crop.shape, rng)
+    crack_dist, crack_angle = _fixed_crack_direction(reference_crop.shape, rng, region=crack_region)
     crack_step = (crack_dist > 0).astype(np.float32)
 
     reference = augment_image(reference_crop, rng)

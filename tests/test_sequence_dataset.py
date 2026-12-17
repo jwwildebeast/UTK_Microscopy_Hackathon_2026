@@ -51,6 +51,31 @@ def test_no_failure_sequence_has_all_zero_labels(monkeypatch):
     assert torch.all(ds[0]["labels"] == 0.0)
 
 
+def test_dataset_constrains_crack_to_the_analyzed_patch(monkeypatch):
+    # Found via code review: without this, the crack anchor is sampled
+    # anywhere in the padded crop, so for a meaningful fraction of "failing"
+    # sequences the crack never crosses the center patch that actually gets
+    # analyzed, and that sequence's labeled fault has no visible signal.
+    import aidic.sequence_dataset as seq_ds_module
+    real = seq_ds_module.make_synthetic_sequence
+    recorded_regions = []
+
+    def spy(*args, **kwargs):
+        recorded_regions.append(kwargs.get("crack_region"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(seq_ds_module, "make_synthetic_sequence", spy)
+    patch_size = 64
+    max_disp_px_end = 8.0
+    ds = SyntheticFaultDataset(
+        REFS, _tiny_displacement_model(), patch_size=patch_size, length=1, n_frames=6,
+        max_disp_px_end=max_disp_px_end,
+    )
+    ds[0]
+    pad = int(np.ceil(max_disp_px_end)) + 8
+    assert recorded_regions[0] == (pad, pad + patch_size, pad, pad + patch_size)
+
+
 def test_fail_frame_near_start_does_not_crash_and_saturates_labels(monkeypatch):
     import aidic.sequence_dataset as seq_ds_module
     real = seq_ds_module.make_synthetic_sequence
