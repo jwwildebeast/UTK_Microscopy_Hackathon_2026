@@ -103,3 +103,26 @@ def test_run_live_pipeline_processes_each_current_image_in_order():
     assert len(results) == 3
     assert [r["frame_index"] for r in results] == [0, 1, 2]
     assert seen_frame_indices == [0, 1, 2]
+
+
+def test_process_frame_preserves_dense_estimates_when_sparse_point_is_unmeasured(monkeypatch):
+    import aidic.pipeline as pipeline_module
+
+    def no_classical_support(*args, **kwargs):
+        return {
+            "points": np.array([[0, 0]]),
+            "confidence": np.array([0.0]),
+            "classical_confidence": np.array([0.0]),
+            "classical_u": np.array([99.0]),
+            "classical_v": np.array([99.0]),
+            "cnn_u_at_points": np.array([99.0]),
+            "cnn_v_at_points": np.array([99.0]),
+        }
+
+    monkeypatch.setattr(pipeline_module, "cnn_classical_confidence", no_classical_support)
+    ref, cur = _tiny_images()
+    result = process_frame(_tiny_model(), "cpu", ref, cur, step=16, subset=16, search=3)
+    fb = result["confidence_grid"]
+    assert not fb["valid_mask"].any() and not fb["fallback_mask"].any()
+    assert np.isnan(fb["u"]).all()
+    assert np.isfinite(result["u"]).all() and np.isfinite(result["strain"]["exx"]).all()

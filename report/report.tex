@@ -73,13 +73,11 @@ against literature numbers:
     produced it, at the cost of some sensitivity to displacement-field noise (see
     Limitations).
 
-    \item \textbf{Confidence and automatic fallback.} The CNN has no dedicated
-    confidence output, so confidence is instead estimated from how well its
-    prediction agrees with an independent classical measurement at a sparse grid of
-    points, gated by the classical measurement's own confidence. Points below a
-    threshold fall back to the classical value --- directly addressing the task's
-    request for ``a confidence map or an automatic fallback to classical DIC in
-    critical regions.''
+    \item \textbf{Sparse agreement and classical fallback.} Low CNN/classical
+    agreement triggers fallback only when the classical estimate independently
+    passes its reliability threshold. Otherwise the sparse point is marked
+    unmeasured. Dense displacement and strain are CNN estimates and are not
+    modified or validated by this check.
 
     \item \textbf{A live, per-frame processing pipeline.} Given a reference image and
     a sequence of current images, each frame is processed in turn (forward pass,
@@ -162,12 +160,10 @@ This is a working baseline, not a competition-grade production system. The most
 significant limitations:
 
 \begin{itemize}[leftmargin=1.4em]
-    \item \textbf{The confidence/fallback mechanism, while functioning correctly in
-    controlled tests, is not yet informative on real data.} Its threshold was tuned
-    against well-conditioned synthetic noise speckle; on all three real pairs, the
-    classical measurement's own confidence ceiling is far lower (because of
-    periodic/self-similar material texture), so the mechanism currently flags nearly
-    everything as low-confidence rather than usefully discriminating.
+    \item \textbf{Sparse agreement is limited on the real images.} At the demo
+    threshold, unsupported points are marked unmeasured rather than filled
+    with low-confidence classical values. The cracked light-microscopy pair
+    has no reliable classical reference for verifying dense strain.
 
     \item \textbf{No incremental/accumulated tracking across long image sequences},
     no region-of-interest masking, and no ingestion of force/displacement/timestamp

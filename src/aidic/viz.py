@@ -39,6 +39,8 @@ def plot_dic_result(
     runtime_ms: float,
     title: str | None = None,
     pixel_size: float | None = None,
+    *,
+    confidence_label: str = "confidence",
 ):
     e1, e2 = principal_strains(strain["exx"], strain["eyy"], strain["exy"])
     von_mises = von_mises_strain(strain["exx"], strain["eyy"], strain["exy"])
@@ -51,7 +53,7 @@ def plot_dic_result(
         (strain["exx"], "exx", "coolwarm"),
         (strain["eyy"], "eyy", "coolwarm"),
         (strain["exy"], "exy", "coolwarm"),
-        (confidence, "confidence", "viridis"),
+        (confidence, confidence_label, "viridis"),
         (e1, "e1 (principal)", "coolwarm"),
         (e2, "e2 (principal)", "coolwarm"),
         (von_mises, "von Mises strain", "viridis"),

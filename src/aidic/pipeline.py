@@ -56,6 +56,7 @@ def process_frame(
     )
     confidence_grid = fuse_with_classical_fallback(confidence_result, threshold=confidence_threshold)
 
+    # Sparse routing does not correct or validate the dense CNN output.
     strain = displacement_to_strain(u, v)
     e1, e2 = principal_strains(strain["exx"], strain["eyy"], strain["exy"])
     von_mises = von_mises_strain(strain["exx"], strain["eyy"], strain["exy"])

@@ -30,6 +30,7 @@ def cnn_classical_confidence(
     return {
         "points": points,
         "confidence": confidence,
+        "classical_confidence": classical["confidence"],
         "classical_u": classical["u"],
         "classical_v": classical["v"],
         "cnn_u_at_points": u_cnn_at_points.astype(np.float32),
@@ -37,15 +38,42 @@ def cnn_classical_confidence(
     }
 
 
-def fuse_with_classical_fallback(confidence_result: dict, threshold: float = 0.5) -> dict:
+def fuse_with_classical_fallback(
+    confidence_result: dict,
+    threshold: float = 0.5,
+    *,
+    classical_threshold: float | None = None,
+) -> dict:
+    """Use an agreed CNN estimate, a reliable classical value, or no value.
+
+    The combined agreement score and the classical measurement's own
+    confidence are different gates. Missing sparse values are NaN.
+    """
+    if classical_threshold is None:
+        classical_threshold = threshold
+    if not (0.0 <= threshold <= 1.0 and 0.0 <= classical_threshold <= 1.0):
+        raise ValueError("confidence thresholds must be between 0 and 1")
+
     confidence = confidence_result["confidence"]
-    fallback_mask = confidence < threshold
-    u_fused = np.where(fallback_mask, confidence_result["classical_u"], confidence_result["cnn_u_at_points"])
-    v_fused = np.where(fallback_mask, confidence_result["classical_v"], confidence_result["cnn_v_at_points"])
+    classical_confidence = confidence_result["classical_confidence"]
+    classical_u, classical_v = confidence_result["classical_u"], confidence_result["classical_v"]
+    cnn_u, cnn_v = confidence_result["cnn_u_at_points"], confidence_result["cnn_v_at_points"]
+    classical_valid = (
+        np.isfinite(classical_confidence) & (classical_confidence > 0.0)
+        & (classical_confidence >= classical_threshold)
+        & np.isfinite(classical_u) & np.isfinite(classical_v)
+    )
+    cnn_valid = (
+        classical_valid & np.isfinite(confidence) & (confidence >= threshold)
+        & np.isfinite(cnn_u) & np.isfinite(cnn_v)
+    )
+    fallback_mask = classical_valid & ~cnn_valid
     return {
         "points": confidence_result["points"],
-        "u": u_fused.astype(np.float32),
-        "v": v_fused.astype(np.float32),
+        "u": np.where(cnn_valid, cnn_u, np.where(fallback_mask, classical_u, np.nan)).astype(np.float32),
+        "v": np.where(cnn_valid, cnn_v, np.where(fallback_mask, classical_v, np.nan)).astype(np.float32),
         "confidence": confidence,
+        "classical_confidence": classical_confidence,
         "fallback_mask": fallback_mask,
+        "valid_mask": cnn_valid | fallback_mask,
     }
