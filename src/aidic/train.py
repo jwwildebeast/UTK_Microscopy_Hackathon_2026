@@ -5,7 +5,7 @@ from torch.utils.data import DataLoader
 
 from aidic.dataset import SyntheticDICDataset
 from aidic.device import DeviceLike, get_device
-from aidic.model import DisplacementNet, displacement_loss
+from aidic.model import DisplacementNet, displacement_loss, displacement_strain_loss
 
 
 def train(
@@ -20,6 +20,8 @@ def train(
     max_disp_px: float = 6.0,
     length_scale_px: float = 60.0,
     num_workers: int = 0,
+    predict_strain: bool = False,
+    strain_weight: float = 1.0,
 ) -> dict:
     """Train DisplacementNet on synthetic data.
 
@@ -46,7 +48,7 @@ def train(
         persistent_workers=num_workers > 0,
     )
 
-    model = DisplacementNet(max_disp_px=max_disp_px).to(device)
+    model = DisplacementNet(max_disp_px=max_disp_px, predict_strain=predict_strain).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     non_blocking = device.type == "cuda"
 
@@ -55,11 +57,18 @@ def train(
         epoch_losses = []
         for batch in loader:
             inputs = torch.cat([batch["I0"], batch["I1"]], dim=1).to(device, non_blocking=non_blocking)
-            target = torch.stack([batch["u"], batch["v"]], dim=1).to(device, non_blocking=non_blocking)
+            target_disp = torch.stack([batch["u"], batch["v"]], dim=1).to(device, non_blocking=non_blocking)
 
             optimizer.zero_grad()
-            pred = model(inputs)
-            loss = displacement_loss(pred, target)
+            if predict_strain:
+                target_strain = batch["strain"].to(device, non_blocking=non_blocking)
+                pred_disp, pred_strain = model(inputs)
+                loss = displacement_strain_loss(
+                    pred_disp, pred_strain, target_disp, target_strain, strain_weight=strain_weight
+                )
+            else:
+                pred = model(inputs)
+                loss = displacement_loss(pred, target_disp)
             loss.backward()
             optimizer.step()
             epoch_losses.append(loss.item())
@@ -75,6 +84,7 @@ def train(
             "model_state_dict": state_dict,
             "max_disp_px": max_disp_px,
             "base_channels": model.base_channels,
+            "predict_strain": predict_strain,
         },
         checkpoint_path,
     )
