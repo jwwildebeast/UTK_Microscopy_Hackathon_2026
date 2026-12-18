@@ -7,6 +7,10 @@
 # VS Code
 .vscode/
 
+# Claude Code worktrees / plan workspaces (local tooling scratch, not project content)
+.claude/worktrees/
+.superpowers/
+
 # Python
 __pycache__/
 *.py[cod]
