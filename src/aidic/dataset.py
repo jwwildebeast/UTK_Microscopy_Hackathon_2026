@@ -51,10 +51,14 @@ class SyntheticDICDataset(Dataset):
         i1 = sample["I1"][pad : pad + ps, pad : pad + ps]
         u = sample["u"][pad : pad + ps, pad : pad + ps]
         v = sample["v"][pad : pad + ps, pad : pad + ps]
+        exx = sample["exx"][pad : pad + ps, pad : pad + ps]
+        eyy = sample["eyy"][pad : pad + ps, pad : pad + ps]
+        exy = sample["exy"][pad : pad + ps, pad : pad + ps]
 
         return {
             "I0": torch.from_numpy(i0).unsqueeze(0).float(),
             "I1": torch.from_numpy(i1).unsqueeze(0).float(),
             "u": torch.from_numpy(u).float(),
             "v": torch.from_numpy(v).float(),
+            "strain": torch.from_numpy(np.stack([exx, eyy, exy])).float(),
         }

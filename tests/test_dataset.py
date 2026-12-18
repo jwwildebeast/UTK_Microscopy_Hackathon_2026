@@ -19,6 +19,17 @@ def test_dataset_item_shapes_and_dtypes():
     for key in item:
         assert item[key].dtype == torch.float32
 
+def test_dataset_item_includes_strain_tensor_with_correct_shape_and_dtype():
+    ds = SyntheticDICDataset(REFS, patch_size=64, length=10)
+    item = ds[0]
+    assert item["strain"].shape == (3, 64, 64)
+    assert item["strain"].dtype == torch.float32
+
+def test_dataset_strain_is_deterministic_given_seed():
+    ds_a = SyntheticDICDataset(REFS, patch_size=64, length=10, seed=42)
+    ds_b = SyntheticDICDataset(REFS, patch_size=64, length=10, seed=42)
+    assert torch.allclose(ds_a[3]["strain"], ds_b[3]["strain"])
+
 def test_dataset_is_deterministic_given_seed():
     ds_a = SyntheticDICDataset(REFS, patch_size=64, length=10, seed=42)
     ds_b = SyntheticDICDataset(REFS, patch_size=64, length=10, seed=42)
