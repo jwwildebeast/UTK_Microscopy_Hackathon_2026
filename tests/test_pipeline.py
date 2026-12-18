@@ -36,6 +36,46 @@ def test_process_frame_returns_expected_keys_and_shapes():
     assert result["runtime_ms"] >= 0.0
 
 
+def test_process_frame_default_strain_source_is_derived_for_strain_model():
+    from aidic.strain import displacement_to_strain
+    torch.manual_seed(0)
+    model = DisplacementNet(base_channels=4, max_disp_px=5.0, predict_strain=True)
+    ref, cur = _tiny_images()
+    result = process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3)
+    expected = displacement_to_strain(result["u"], result["v"])
+    assert np.allclose(result["strain"]["exx"], expected["exx"])
+
+
+def test_process_frame_direct_strain_uses_model_strain_channels():
+    torch.manual_seed(0)
+    model = DisplacementNet(base_channels=4, max_disp_px=5.0, predict_strain=True)
+    ref, cur = _tiny_images()
+    direct = process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3, strain_source="direct")
+    derived = process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3, strain_source="derived")
+    assert direct["strain"]["exx"].shape == ref.shape
+    assert not np.allclose(direct["strain"]["exx"], derived["strain"]["exx"])
+
+
+def test_process_frame_direct_strain_raises_for_non_strain_model():
+    model = _tiny_model()
+    ref, cur = _tiny_images()
+    try:
+        process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3, strain_source="direct")
+        assert False, "expected ValueError"
+    except ValueError:
+        pass
+
+
+def test_process_frame_rejects_unknown_strain_source():
+    model = DisplacementNet(base_channels=4, max_disp_px=5.0, predict_strain=True)
+    ref, cur = _tiny_images()
+    try:
+        process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3, strain_source="bogus")
+        assert False, "expected ValueError"
+    except ValueError:
+        pass
+
+
 def test_process_frame_includes_physical_units_when_pixel_size_given():
     model = _tiny_model()
     ref, cur = _tiny_images()
@@ -103,6 +143,29 @@ def test_run_live_pipeline_processes_each_current_image_in_order():
     assert len(results) == 3
     assert [r["frame_index"] for r in results] == [0, 1, 2]
     assert seen_frame_indices == [0, 1, 2]
+
+
+def test_process_frame_preserves_dense_estimates_when_sparse_point_is_unmeasured(monkeypatch):
+    import aidic.pipeline as pipeline_module
+
+    def no_classical_support(*args, **kwargs):
+        return {
+            "points": np.array([[0, 0]]),
+            "confidence": np.array([0.0]),
+            "classical_confidence": np.array([0.0]),
+            "classical_u": np.array([99.0]),
+            "classical_v": np.array([99.0]),
+            "cnn_u_at_points": np.array([99.0]),
+            "cnn_v_at_points": np.array([99.0]),
+        }
+
+    monkeypatch.setattr(pipeline_module, "cnn_classical_confidence", no_classical_support)
+    ref, cur = _tiny_images()
+    result = process_frame(_tiny_model(), "cpu", ref, cur, step=16, subset=16, search=3)
+    fb = result["confidence_grid"]
+    assert not fb["valid_mask"].any() and not fb["fallback_mask"].any()
+    assert np.isnan(fb["u"]).all()
+    assert np.isfinite(result["u"]).all() and np.isfinite(result["strain"]["exx"]).all()
 
 
 def test_process_frame_strain_smoothing_reduces_strain_noise_but_not_displacement():

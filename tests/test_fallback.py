@@ -40,20 +40,28 @@ def test_confidence_drops_when_cnn_disagrees_with_classical():
     assert bad["confidence"].mean() < 0.2
 
 
-def test_fuse_with_classical_fallback_uses_classical_below_threshold():
-    confidence_result = {
-        "points": np.array([[0, 0], [1, 1], [2, 2]]),
-        "confidence": np.array([0.9, 0.1, 0.5], dtype=np.float32),
-        "classical_u": np.array([10.0, 20.0, 30.0], dtype=np.float32),
-        "classical_v": np.array([-10.0, -20.0, -30.0], dtype=np.float32),
-        "cnn_u_at_points": np.array([1.0, 2.0, 3.0], dtype=np.float32),
-        "cnn_v_at_points": np.array([-1.0, -2.0, -3.0], dtype=np.float32),
+def _confidence_result():
+    return {
+        "points": np.array([[i, i] for i in range(6)]),
+        "confidence": np.array([0.9, 0.1, 0.5, 0.0, 0.04, np.nan], dtype=np.float32),
+        "classical_confidence": np.array([0.9, 0.8, 0.5, 0.0, 0.08, 0.9], dtype=np.float32),
+        "classical_u": np.array([10, 20, 30, 4, 50, np.nan], dtype=np.float32),
+        "classical_v": np.array([-10, -20, -30, -4, -50, -60], dtype=np.float32),
+        "cnn_u_at_points": np.array([1, 2, 3, 4, 5, 6], dtype=np.float32),
+        "cnn_v_at_points": np.array([-1, -2, -3, -4, -5, -6], dtype=np.float32),
     }
 
-    fused = fuse_with_classical_fallback(confidence_result, threshold=0.5)
 
-    # confidence 0.9 >= threshold -> keep CNN; 0.1 < threshold -> classical;
-    # 0.5 == threshold -> not below, keep CNN
-    assert np.allclose(fused["u"], [1.0, 20.0, 3.0])
-    assert np.allclose(fused["v"], [-1.0, -20.0, -3.0])
-    assert list(fused["fallback_mask"]) == [False, True, False]
+def test_fusion_distinguishes_agreement_reliable_fallback_and_no_measurement():
+    fused = fuse_with_classical_fallback(_confidence_result())
+    np.testing.assert_allclose(fused["u"], [1, 20, 3, np.nan, np.nan, np.nan])
+    np.testing.assert_allclose(fused["v"], [-1, -20, -3, np.nan, np.nan, np.nan])
+    assert fused["fallback_mask"].tolist() == [False, True, False, False, False, False]
+    assert fused["valid_mask"].tolist() == [True, True, True, False, False, False]
+
+
+def test_zero_classical_confidence_stays_invalid_even_with_zero_thresholds():
+    fused = fuse_with_classical_fallback(_confidence_result(), threshold=0.0, classical_threshold=0.0)
+    assert not fused["valid_mask"][3]
+    assert not fused["fallback_mask"][3]
+    assert np.isnan(fused["u"][3]) and np.isnan(fused["v"][3])

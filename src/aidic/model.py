@@ -3,11 +3,18 @@ import torch.nn as nn
 
 
 class DisplacementNet(nn.Module):
-    def __init__(self, in_channels: int = 2, base_channels: int = 16, max_disp_px: float = 50.0):
+    def __init__(
+        self,
+        in_channels: int = 2,
+        base_channels: int = 16,
+        max_disp_px: float = 50.0,
+        predict_strain: bool = False,
+    ):
         super().__init__()
         b = base_channels
         self.base_channels = base_channels
         self.max_disp_px = max_disp_px
+        self.predict_strain = predict_strain
 
         self.enc1 = self._conv_block(in_channels, b)
         self.down1 = self._conv_block(b, b * 2, stride=2)
@@ -24,7 +31,7 @@ class DisplacementNet(nn.Module):
         self.up1 = self._up_block(b * 2, b)
         self.dec0 = self._conv_block(b + b, b)
 
-        self.out_conv = nn.Conv2d(b, 2, kernel_size=1)
+        self.out_conv = nn.Conv2d(b, 5 if predict_strain else 2, kernel_size=1)
 
     @staticmethod
     def _conv_block(in_ch: int, out_ch: int, stride: int = 1) -> nn.Sequential:
@@ -50,7 +57,10 @@ class DisplacementNet(nn.Module):
         y1 = self.dec1(torch.cat([self.up2(y2), x1], dim=1))
         y0 = self.dec0(torch.cat([self.up1(y1), x0], dim=1))
 
-        return self.max_disp_px * torch.tanh(self.out_conv(y0))
+        raw = self.out_conv(y0)
+        if self.predict_strain:
+            return self.max_disp_px * torch.tanh(raw[:, :2]), raw[:, 2:]
+        return self.max_disp_px * torch.tanh(raw)
 
 
 def load_checkpoint(checkpoint_path, device="auto") -> "DisplacementNet":
@@ -66,6 +76,7 @@ def load_checkpoint(checkpoint_path, device="auto") -> "DisplacementNet":
     model = DisplacementNet(
         base_channels=checkpoint["base_channels"],
         max_disp_px=checkpoint["max_disp_px"],
+        predict_strain=checkpoint.get("predict_strain", False),
     )
     model.load_state_dict(checkpoint["model_state_dict"])
     return model.to(device)
@@ -88,3 +99,21 @@ def displacement_loss(
     grad_x = torch.abs(pred[:, :, :, 1:] - pred[:, :, :, :-1]).mean()
     smoothness_term = grad_y + grad_x
     return data_term + smoothness_weight * smoothness_term
+
+
+def displacement_strain_loss(
+    pred_disp: torch.Tensor,
+    pred_strain: torch.Tensor,
+    target_disp: torch.Tensor,
+    target_strain: torch.Tensor,
+    strain_weight: float = 1.0,
+    smoothness_weight: float = 0.1,
+    valid: torch.Tensor | None = None,
+) -> torch.Tensor:
+    disp_term = displacement_loss(pred_disp, target_disp, smoothness_weight, valid=valid)
+    if valid is None:
+        strain_term = torch.mean(torch.abs(pred_strain - target_strain))
+    else:
+        w = valid.unsqueeze(1).expand_as(pred_strain)
+        strain_term = (torch.abs(pred_strain - target_strain) * w).sum() / w.sum().clamp_min(1.0)
+    return disp_term + strain_weight * strain_term

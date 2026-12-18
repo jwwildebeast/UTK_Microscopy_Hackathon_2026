@@ -1,5 +1,7 @@
 import time
-from typing import Callable
+from typing import Callable, Literal
+
+StrainSource = Literal["direct", "derived"]
 
 import numpy as np
 import torch
@@ -32,8 +34,15 @@ def process_frame(
     step: int = 32,
     subset: int = 64,
     search: int = 12,
+    strain_source: StrainSource = "derived",
     strain_smoothing_px: float = 0.0,
 ) -> dict:
+    if strain_source not in ("direct", "derived"):
+        raise ValueError(f"strain_source must be 'direct' or 'derived', got {strain_source!r}")
+    is_strain_model = getattr(model, "predict_strain", False)
+    if strain_source == "direct" and not is_strain_model:
+        raise ValueError("strain_source='direct' requires a model built with predict_strain=True")
+
     device = _resolve_device(model, device)
     model.to(device)  # no-op if already there
     # Cast to float32 on the host before transfer (MPS has no float64 support).
@@ -47,17 +56,30 @@ def process_frame(
     # per frame and is not free (it includes a classical correlation pass).
     start = time.perf_counter()
     with torch.no_grad():
-        pred = model(inputs)
-    pred = pred.cpu()  # implicitly waits for async GPU work to finish
-    u = pred[0, 0].numpy()
-    v = pred[0, 1].numpy()
+        out = model(inputs)
+    if is_strain_model:
+        pred_disp, pred_strain = out
+        pred_strain = pred_strain.cpu()
+    else:
+        pred_disp = out
+    pred_disp = pred_disp.cpu()  # implicitly waits for async GPU work to finish
+    u = pred_disp[0, 0].numpy()
+    v = pred_disp[0, 1].numpy()
 
     confidence_result = cnn_classical_confidence(
         u, v, reference_image, current_image, step=step, subset=subset, search=search
     )
     confidence_grid = fuse_with_classical_fallback(confidence_result, threshold=confidence_threshold)
 
-    strain = displacement_to_strain(u, v, smoothing_px=strain_smoothing_px)
+    # Sparse routing does not correct or validate the dense CNN output.
+    if is_strain_model and strain_source == "direct":
+        strain = {
+            "exx": pred_strain[0, 0].numpy(),
+            "eyy": pred_strain[0, 1].numpy(),
+            "exy": pred_strain[0, 2].numpy(),
+        }
+    else:
+        strain = displacement_to_strain(u, v, smoothing_px=strain_smoothing_px)
     e1, e2 = principal_strains(strain["exx"], strain["eyy"], strain["exy"])
     von_mises = von_mises_strain(strain["exx"], strain["eyy"], strain["exy"])
     runtime_ms = (time.perf_counter() - start) * 1000.0
@@ -89,6 +111,7 @@ def run_live_pipeline(
     step: int = 32,
     subset: int = 64,
     search: int = 12,
+    strain_source: StrainSource = "derived",
     strain_smoothing_px: float = 0.0,
 ) -> list[dict]:
     device = _resolve_device(model, device)  # resolve once, not per frame
@@ -105,6 +128,7 @@ def run_live_pipeline(
             step=step,
             subset=subset,
             search=search,
+            strain_source=strain_source,
             strain_smoothing_px=strain_smoothing_px,
         )
         result["frame_index"] = i

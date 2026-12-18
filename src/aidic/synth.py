@@ -3,6 +3,8 @@ from dataclasses import asdict, dataclass
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates
 
+from aidic.strain import displacement_to_strain
+
 
 def smooth_random_field(
     shape: tuple[int, int], max_disp_px: float, length_scale_px: float, rng: np.random.Generator
@@ -263,10 +265,14 @@ def make_synthetic_pair(
         valid[gap] = 0.0
     i0 = augment_image(reference_crop, rng)
     i1 = augment_image(i1_raw, rng)
+    strain = displacement_to_strain(u, v)
     return {
         "I0": i0.astype(np.float32),
         "I1": i1.astype(np.float32),
         "u": u.astype(np.float32),
         "v": v.astype(np.float32),
+        "exx": strain["exx"].astype(np.float32),
+        "eyy": strain["eyy"].astype(np.float32),
+        "exy": strain["exy"].astype(np.float32),
         "valid": valid,
     }
