@@ -169,10 +169,13 @@ both beat a zero-strain sanity baseline (Table~\ref{tab:strain}).
 \end{table}
 
 The classical number looks worse than it would at smaller displacement scales (see
-Limitations); the full live pipeline, confidence/fallback included, runs at roughly
-85--220\,ms per 512$\times$512 frame on real images --- still comfortably fast. On
-the real pairs, the CNN's displacement output agrees with independent classical
-measurements where those are reliable.
+Limitations); the full live pipeline runs at roughly 85--220\,ms per
+512$\times$512 frame on real images. A second, real-image validation pair
+(\texttt{new\_imgs/Corum\_DIC\_*.tif}, a conventional airbrushed speckle pattern)
+gives the best real-pair classical confidence seen (mean 0.20 vs.\ 0.03--0.08 on
+the original two pairs) and displacement in the same range as classical (mean $v$
+10.8\,px vs.\ 6.3\,px), though still below the 0.5 fallback threshold needed to
+score dense agreement.
 
 \section*{Limitations}
 
