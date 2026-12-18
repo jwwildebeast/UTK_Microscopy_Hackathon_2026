@@ -152,6 +152,7 @@ def main():
     rng = np.random.default_rng(args.seed)
 
     model = load_checkpoint(repo_path(args.checkpoint), device=device).eval()
+    is_strain_model = getattr(model, "predict_strain", False)
     max_disp = args.max_disp_px if args.max_disp_px is not None else 0.7 * float(model.max_disp_px)
 
     reference = load_grayscale(repo_path(args.reference))
@@ -177,10 +178,11 @@ def main():
     exx_lim, eyy_lim = lim(strain_full["exx"], 99) * 1e6, lim(strain_full["eyy"], 99) * 1e6
     err_lim = max(2.0, 0.25 * max(ulim, vlim))
 
-    fig = plt.figure(figsize=(16, 11.5), dpi=100)
-    gs = fig.add_gridspec(3, 4, hspace=0.32, wspace=0.45)
-    axes = [[fig.add_subplot(gs[r, c]) for c in range(4)] for r in range(3)]
-    ax_trace = axes[2][3]
+    rows = 4 if is_strain_model else 3
+    fig = plt.figure(figsize=(16, 11.5 if rows == 3 else 15.0), dpi=100)
+    gs = fig.add_gridspec(rows, 4, hspace=0.32, wspace=0.45)
+    axes = [[fig.add_subplot(gs[r, c]) for c in range(4)] for r in range(rows)]
+    ax_trace = axes[rows - 1][3]
 
     def panel(ax, data, title, cmap, vmin, vmax):
         im = ax.imshow(data, cmap=cmap, vmin=vmin, vmax=vmax)
@@ -192,6 +194,7 @@ def main():
     z = np.zeros((args.size, args.size), dtype=np.float32)
     err_cmap = matplotlib.colormaps["magma"].copy()
     err_cmap.set_bad("0.6")  # gray where displacement is undefined (opened crack gap)
+    cnn_strain_label = "CNN direct" if is_strain_model else "CNN"
     ims = {
         "I0": panel(axes[0][0], I0, "reference I0", "gray", 0, 1),
         "I1": panel(axes[0][1], I0, "current I1", "gray", 0, 1),
@@ -202,10 +205,15 @@ def main():
         "err": panel(axes[1][2], z, "|CNN - truth| error (px; gap excluded)" if args.scenario == "crack"
                      else "|CNN - truth| end-point error (px)", err_cmap, 0, err_lim),
         "exx_gt": panel(axes[1][3], z, f"εxx truth (µε, σ={args.strain_smoothing_px:g}px)", "RdBu_r", -exx_lim, exx_lim),
-        "exx_cnn": panel(axes[2][0], z, f"εxx CNN (µε, σ={args.strain_smoothing_px:g}px)", "RdBu_r", -exx_lim, exx_lim),
+        "exx_cnn": panel(axes[2][0], z, f"εxx {cnn_strain_label} (µε, σ={args.strain_smoothing_px:g}px)", "RdBu_r", -exx_lim, exx_lim),
         "eyy_gt": panel(axes[2][1], z, f"εyy truth (µε, σ={args.strain_smoothing_px:g}px)", "RdBu_r", -eyy_lim, eyy_lim),
-        "eyy_cnn": panel(axes[2][2], z, f"εyy CNN (µε, σ={args.strain_smoothing_px:g}px)", "RdBu_r", -eyy_lim, eyy_lim),
+        "eyy_cnn": panel(axes[2][2], z, f"εyy {cnn_strain_label} (µε, σ={args.strain_smoothing_px:g}px)", "RdBu_r", -eyy_lim, eyy_lim),
     }
+    if is_strain_model:
+        ims["exx_cnn_derived"] = panel(axes[2][3], z, "εxx CNN derived (∇ of CNN u,v)", "RdBu_r", -exx_lim, exx_lim)
+        ims["eyy_cnn_derived"] = panel(axes[3][0], z, "εyy CNN derived (∇ of CNN u,v)", "RdBu_r", -eyy_lim, eyy_lim)
+        axes[3][1].axis("off")
+        axes[3][2].axis("off")
 
     ax_trace.set_title("per-frame error and runtime", fontsize=11)
     ax_trace.set_xlim(0, 100); ax_trace.set_xlabel("load (%)")
@@ -241,16 +249,25 @@ def main():
             if device.startswith("cuda"):
                 torch.cuda.synchronize()
             rt_ms = (time.perf_counter() - t0) * 1000
-            u_p, v_p = pred[0, 0].cpu().numpy(), pred[0, 1].cpu().numpy()
+            if is_strain_model:
+                pred_disp, pred_strain = pred
+                pred_strain = pred_strain[0].cpu().numpy()
+            else:
+                pred_disp = pred
+            u_p, v_p = pred_disp[0, 0].cpu().numpy(), pred_disp[0, 1].cpu().numpy()
 
             err = np.hypot(u_p - u_gt, v_p - v_gt)
             err[gap] = np.nan
             s_gt = displacement_to_strain(u_gt, v_gt, smoothing_px=args.strain_smoothing_px)
-            s_p = displacement_to_strain(u_p, v_p, smoothing_px=args.strain_smoothing_px)
+            s_derived = displacement_to_strain(u_p, v_p, smoothing_px=args.strain_smoothing_px)
+            s_cnn = {"exx": pred_strain[0], "eyy": pred_strain[1]} if is_strain_model else s_derived
 
-            for key, data in [("I1", I1), ("u_gt", u_gt), ("u_cnn", u_p), ("v_gt", v_gt), ("v_cnn", v_p),
-                              ("err", err), ("exx_gt", s_gt["exx"] * 1e6), ("exx_cnn", s_p["exx"] * 1e6),
-                              ("eyy_gt", s_gt["eyy"] * 1e6), ("eyy_cnn", s_p["eyy"] * 1e6)]:
+            frame_data = [("I1", I1), ("u_gt", u_gt), ("u_cnn", u_p), ("v_gt", v_gt), ("v_cnn", v_p),
+                          ("err", err), ("exx_gt", s_gt["exx"] * 1e6), ("exx_cnn", s_cnn["exx"] * 1e6),
+                          ("eyy_gt", s_gt["eyy"] * 1e6), ("eyy_cnn", s_cnn["eyy"] * 1e6)]
+            if is_strain_model:
+                frame_data += [("exx_cnn_derived", s_derived["exx"] * 1e6), ("eyy_cnn_derived", s_derived["eyy"] * 1e6)]
+            for key, data in frame_data:
                 ims[key].set_data(data)
             axes[0][1].set_title(f"current I1  (load {100 * load:.0f}%)", fontsize=11)
 
