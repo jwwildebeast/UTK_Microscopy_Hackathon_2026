@@ -51,43 +51,38 @@ before the next image in a test sequence arrives.
 
 Two methods were built side by side, specifically so the learned method's accuracy
 and speed could be benchmarked against a working classical baseline rather than
-against literature numbers:
+against literature numbers. The classical baseline is a grid of independent
+per-point FFT phase correlations with sub-pixel parabolic peak refinement.
+It is deliberately simple --- a single-pass correlation, not the coarse-to-fine
+or iterative Gauss--Newton refinement production DIC software would use --- so
+it is fast but has a known accuracy ceiling as displacement approaches the
+correlation subset size.
 
-\begin{enumerate}[leftmargin=1.4em]
-    \item \textbf{Classical FFT phase-correlation baseline.} A grid of independent
-    per-point FFT cross-correlations with sub-pixel parabolic peak refinement. This
-    is deliberately simple (a single-pass correlation, not a coarse-to-fine or
-    iterative Gauss--Newton refinement as production DIC software would use), so it
-    is fast but has a known accuracy ceiling as displacement approaches the
-    correlation subset size.
+The learned method is a compact U-Net-style encoder-decoder that takes a
+stacked reference/current image pair and directly regresses dense $u(x,y)$,
+$v(x,y)$ displacement fields. Its final layer is bounded
+($\text{max\_disp\_px} \cdot \tanh(\cdot)$), so the model cannot extrapolate
+to physically implausible displacement magnitudes regardless of how
+unfamiliar an input image looks. By default, strain fields ($\varepsilon_{xx}$,
+$\varepsilon_{yy}$, $\varepsilon_{xy}$) and the quantities derived from them
+(principal strains, von Mises) are computed from that predicted displacement
+by finite differences, optionally smoothed first to suppress pixel-level
+noise. The same network can instead be trained with an extra output head that
+predicts strain directly, against exact synthetic ground truth; the two modes
+are compared in Results.
 
-    \item \textbf{A learned displacement-regression CNN.} A compact U-Net-style
-    encoder-decoder that takes a stacked reference/current image pair and directly
-    regresses dense $u(x,y)$, $v(x,y)$ displacement fields. Its final layer is
-    bounded ($\text{max\_disp\_px} \cdot \tanh(\cdot)$), so the model cannot
-    extrapolate to physically implausible displacement magnitudes regardless of how
-    unfamiliar an input image looks.
-
-    \item \textbf{Strain, derived or predicted directly.} By default, strain
-    fields ($\varepsilon_{xx}$, $\varepsilon_{yy}$, $\varepsilon_{xy}$) and derived
-    quantities (principal strains, von Mises) are computed from the predicted
-    displacement by finite differences (optionally smoothed first to suppress
-    pixel-level noise). The same network can instead be trained with an extra
-    output head that predicts strain directly, against exact synthetic ground
-    truth; the two modes are compared in Results.
-
-    \item \textbf{Sparse agreement and classical fallback.} Low CNN/classical
-    agreement triggers fallback only when the classical estimate independently
-    passes its reliability threshold. Otherwise the sparse point is marked
-    unmeasured. Dense displacement and strain are CNN estimates and are not
-    modified or validated by this check.
-
-    \item \textbf{A live, per-frame processing pipeline.} Given a reference image and
-    a sequence of current images, each frame is processed in turn (forward pass,
-    confidence/fallback, strain and derived quantities, optional physical-unit
-    conversion, timing) and handed to a callback as soon as it is ready --- the same
-    interface a real live display would use during a running test.
-\end{enumerate}
+Reliability is handled two ways. First, low agreement between the CNN and the
+classical estimate at a sparse grid of points triggers a fallback to the
+classical value only when that classical estimate independently passes its
+own reliability threshold; otherwise the point is marked unmeasured rather
+than silently guessed. Dense displacement and strain are CNN estimates
+throughout and are not modified or validated by this check. Second, a live,
+per-frame processing pipeline takes a reference image and a sequence of
+current images and processes each frame in turn --- forward pass,
+confidence/fallback, strain and derived quantities, optional physical-unit
+conversion, timing --- handing each result to a callback as soon as it is
+ready, the same interface a real live display would use during a running
+test.
 
 \section*{Data and Train/Validation/Test Split}
 
@@ -104,27 +99,21 @@ a validity mask, since there is no material there to displace). Training and
 inference run unchanged on CUDA, Apple Silicon (MPS), or CPU, auto-selected at
 runtime.
 
-\begin{itemize}[leftmargin=1.4em]
-    \item \textbf{Training set:} 4{,}000 synthetic samples per epoch, drawn from the
-    two real reference images using a fixed random seed (seed~0, with each sample's
-    crop location and displacement field derived from $\text{seed} + \text{sample
-    index}$). The same 4{,}000 samples are reused every epoch (in shuffled order)
-    across 15 epochs.
-
-    \item \textbf{Validation set:} 50 synthetic samples generated with a
-    \emph{different} seed (12345), guaranteeing different crops and displacement
-    fields than any training sample. It is \textbf{not} a held-out-specimen split:
-    both splits draw texture from the same two reference images, so it measures
-    generalization to unseen crops and deformations, not to a genuinely new
-    specimen.
-
-    \item \textbf{Real-image test set:} three real reference/current image pairs (a
-    light-microscopy pair, an SEM pair, and a third pair on a conventional
-    airbrushed speckle pattern) with no synthetic ground truth. These serve as a
-    qualitative, out-of-distribution check: displacement is cross-referenced against
-    the classical baseline where its confidence is trustworthy, rather than scored
-    against an exact number.
-\end{itemize}
+The training set is 4{,}000 synthetic samples per epoch, drawn from the two real
+reference images using a fixed random seed (seed~0, with each sample's crop
+location and displacement field derived from $\text{seed} + \text{sample
+index}$); the same 4{,}000 samples are reused every epoch, in shuffled order,
+across 15 epochs. Validation uses 50 synthetic samples generated with a
+\emph{different} seed (12345), guaranteeing different crops and displacement
+fields than any training sample. This is \textbf{not} a held-out-specimen
+split --- both splits draw texture from the same two reference images, so it
+measures generalization to unseen crops and deformations, not to a genuinely
+new specimen. Beyond that, three real reference/current image pairs (a
+light-microscopy pair, an SEM pair, and a third pair on a conventional
+airbrushed speckle pattern) serve as a real-image test set with no synthetic
+ground truth; these are a qualitative, out-of-distribution check, with
+displacement cross-referenced against the classical baseline where its
+confidence is trustworthy rather than scored against an exact number.
 
 \section*{Results}
 
@@ -179,25 +168,19 @@ score dense agreement.
 
 \section*{Limitations}
 
-This is a working baseline, not a competition-grade production system. The most
-significant limitations:
-
-\begin{itemize}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
-    \item \textbf{Sparse agreement is limited on the real images.} At the demo
-    threshold, unsupported points are marked unmeasured rather than filled
-    with low-confidence classical values. The cracked light-microscopy pair
-    has no reliable classical reference for verifying dense strain.
-
-    \item \textbf{No incremental tracking across long sequences, ROI masking, or
-    force/timestamp ingestion} --- all named in the task brief but not exercised,
-    since the data provided had no multi-frame series or that metadata. Cracks are
-    represented as discontinuities during training but not explicitly segmented.
-
-    \item \textbf{The strain benchmark is CNN-only} (Table~\ref{tab:strain} has no
-    classical-DIC row, so the task's three-way comparison is incomplete), and the
-    model's valid displacement range ($\pm$30\,px) and length scale must be chosen
-    manually per material/magnification rather than auto-calibrated.
-\end{itemize}
+This is a working baseline, not a competition-grade production system. Sparse
+agreement is limited on the real images: at the demo threshold, unsupported
+points are marked unmeasured rather than filled with low-confidence
+classical values, and the cracked light-microscopy pair has no reliable
+classical reference for verifying dense strain. Incremental tracking across
+long sequences, ROI masking, and force/timestamp ingestion are all named in
+the task brief but not exercised, since the data provided had no multi-frame
+series or that metadata; cracks are represented as discontinuities during
+training but not explicitly segmented. Finally, the strain benchmark is
+CNN-only --- Table~\ref{tab:strain} has no classical-DIC row, so the task's
+three-way comparison is incomplete --- and the model's valid displacement
+range ($\pm$30\,px) and length scale must be chosen manually per
+material/magnification rather than auto-calibrated.
 
 \section*{Conclusion}
 
