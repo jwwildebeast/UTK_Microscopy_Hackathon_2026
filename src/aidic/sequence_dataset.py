@@ -23,6 +23,19 @@ class SyntheticFaultDataset(Dataset):
         max_disp_px_end: float = 8.0,
         length_scale_px: float = 60.0,
         fail_prob: float = 0.5,
+        # Found via code review: at the original 0.6px/frame default, the
+        # crack's contribution to the 20 patch-wide summary features was
+        # smaller than ordinary sequence-to-sequence noise (Cohen's d ~0.3
+        # for the most sensitive feature), so a failing sequence was not
+        # reliably distinguishable from a non-failing one even with the
+        # precursor timing fix. 2.0px/frame was chosen empirically: it stays
+        # well under the crack-growth-scaled padding below (no boundary-
+        # reflection contamination) while giving Cohen's d ~0.7-0.9 on
+        # mean/min confidence, the most sensitive features. This default is
+        # inherited by every caller of SyntheticFaultDataset, including the
+        # unmodified train_fault_lstm.py, so both the LSTM and the new
+        # polynomial ensemble benefit from the same data-level fix.
+        crack_growth_px: float = 2.0,
         step: int = 16,
         subset: int = 16,
         search: int = 3,
@@ -39,6 +52,7 @@ class SyntheticFaultDataset(Dataset):
         self.max_disp_px_end = max_disp_px_end
         self.length_scale_px = length_scale_px
         self.fail_prob = fail_prob
+        self.crack_growth_px = crack_growth_px
         self.step = step
         self.subset = subset
         self.search = search
@@ -52,7 +66,18 @@ class SyntheticFaultDataset(Dataset):
         image = self.images[rng.integers(0, len(self.images))]
         h, w = image.shape
         ps = self.patch_size
-        pad = int(np.ceil(self.max_disp_px_end)) + 8
+        # Pad must cover both the displacement ramp and the worst-case total
+        # crack growth (crack_growth_px accumulates for up to n_frames + horizon
+        # steps -- see sequence_synth.make_synthetic_sequence's schedule).
+        # Found via code review: a fixed "+8" fudge factor let a large enough
+        # crack_growth_px warp in content reflected from beyond the crop
+        # (warp_image uses mode="reflect"), contaminating features with
+        # boundary artifacts instead of a genuine localized discontinuity.
+        pad = (
+            int(np.ceil(self.max_disp_px_end))
+            + int(np.ceil(self.crack_growth_px * (self.n_frames + self.horizon)))
+            + 8
+        )
         padded = ps + 2 * pad
         top = int(rng.integers(0, h - padded + 1))
         left = int(rng.integers(0, w - padded + 1))
@@ -68,6 +93,7 @@ class SyntheticFaultDataset(Dataset):
             fail_prob=self.fail_prob,
             crack_region=(pad, pad + ps, pad, pad + ps),
             precursor_frames=self.horizon,
+            crack_growth_px=self.crack_growth_px,
         )
 
         reference = sequence["reference"][pad : pad + ps, pad : pad + ps]

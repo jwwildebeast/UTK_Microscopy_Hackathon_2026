@@ -1,7 +1,7 @@
 import numpy as np
 
 
-def fit_trend_and_extrapolate(history: np.ndarray, horizon: int, degree: int = 2) -> float:
+def fit_trend_and_extrapolate(history: np.ndarray, horizon: int, degree: int = 1) -> float:
     if len(history) < degree + 1:
         return float(history[-1])
     x = np.arange(len(history))
@@ -10,7 +10,7 @@ def fit_trend_and_extrapolate(history: np.ndarray, horizon: int, degree: int = 2
 
 
 def extrapolate_features(
-    feature_history: np.ndarray, horizon: int, lookback: int = 10, degree: int = 2
+    feature_history: np.ndarray, horizon: int, lookback: int = 10, degree: int = 1
 ) -> np.ndarray:
     window = feature_history[-lookback:]
     n_features = window.shape[1]
@@ -21,12 +21,22 @@ def extrapolate_features(
 
 
 class FaultPolyModel:
-    def __init__(self, weights: np.ndarray):
+    def __init__(self, weights: np.ndarray, horizon: int | None = None, lookback: int = 10, degree: int = 1):
         self.weights = weights
+        self.horizon = horizon
+        self.lookback = lookback
+        self.degree = degree
 
     def predict_proba_sequence(
-        self, features: np.ndarray, horizon: int, lookback: int = 10, degree: int = 2
+        self,
+        features: np.ndarray,
+        horizon: int | None = None,
+        lookback: int | None = None,
+        degree: int | None = None,
     ) -> np.ndarray:
+        horizon = self.horizon if horizon is None else horizon
+        lookback = self.lookback if lookback is None else lookback
+        degree = self.degree if degree is None else degree
         n_frames = features.shape[0]
         probas = np.empty(n_frames, dtype=np.float32)
         for i in range(n_frames):
@@ -41,7 +51,11 @@ class FaultPolyEnsemble:
         self.members = members
 
     def predict_proba(
-        self, features: np.ndarray, horizon: int, lookback: int = 10, degree: int = 2
+        self,
+        features: np.ndarray,
+        horizon: int | None = None,
+        lookback: int | None = None,
+        degree: int | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         probas = np.stack(
             [member.predict_proba_sequence(features, horizon, lookback, degree) for member in self.members]

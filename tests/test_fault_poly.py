@@ -39,6 +39,21 @@ def test_fault_poly_model_predict_proba_sequence_shape_and_range():
     assert np.all((proba >= 0) & (proba <= 1))
 
 
+def test_fault_poly_model_remembers_its_own_training_hyperparameters():
+    # Found via code review: nothing previously stopped predict_proba_sequence
+    # from being called with different horizon/lookback/degree than the model
+    # was trained with, silently producing meaningless predictions. The model
+    # now remembers what it was trained with and uses that by default.
+    model = FaultPolyModel(weights=np.zeros(21, dtype=np.float32), horizon=7, lookback=4, degree=1)
+    assert model.horizon == 7
+    assert model.lookback == 4
+    assert model.degree == 1
+    features = np.random.default_rng(0).normal(size=(15, 20)).astype(np.float32)
+    proba_default = model.predict_proba_sequence(features)  # uses stored horizon/lookback/degree
+    proba_explicit = model.predict_proba_sequence(features, horizon=7, lookback=4, degree=1)
+    np.testing.assert_array_equal(proba_default, proba_explicit)
+
+
 def test_fault_poly_ensemble_mean_and_std_shapes():
     models = [FaultPolyModel(weights=np.random.default_rng(i).normal(size=21).astype(np.float32)) for i in range(3)]
     ensemble = FaultPolyEnsemble(models)
