@@ -51,6 +51,21 @@ def test_no_failure_sequence_has_all_zero_labels(monkeypatch):
     assert torch.all(ds[0]["labels"] == 0.0)
 
 
+def test_dataset_passes_horizon_as_precursor_frames(monkeypatch):
+    import aidic.sequence_dataset as seq_ds_module
+    real = seq_ds_module.make_synthetic_sequence
+    calls = []
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs.get("precursor_frames"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(seq_ds_module, "make_synthetic_sequence", spy)
+    ds = SyntheticFaultDataset(REFS, _tiny_displacement_model(), n_frames=10, horizon=4, patch_size=32, length=1, seed=0)
+    ds[0]
+    assert calls == [4]
+
+
 def test_dataset_constrains_crack_to_the_analyzed_patch(monkeypatch):
     # Found via code review: without this, the crack anchor is sampled
     # anywhere in the padded crop, so for a meaningful fraction of "failing"
