@@ -49,6 +49,7 @@ def make_synthetic_sequence(
     fail_horizon_frac: tuple[float, float] = (0.5, 0.9),
     crack_growth_px: float = 0.6,
     crack_region: tuple[int, int, int, int] | None = None,
+    precursor_frames: int = 0,
 ) -> dict:
     u_dir, v_dir = smooth_random_field(reference_crop.shape, 1.0, length_scale_px, rng)
 
@@ -66,8 +67,9 @@ def make_synthetic_sequence(
         u = u_dir * max_disp
         v = v_dir * max_disp
 
-        if fail_frame is not None and i >= fail_frame:
-            jump_px = crack_growth_px * (i - fail_frame + 1)
+        k = i - fail_frame if fail_frame is not None else None
+        if k is not None and k >= -precursor_frames:
+            jump_px = crack_growth_px * (k + precursor_frames + 1)
             u = u + jump_px * crack_step * np.cos(crack_angle)
             v = v + jump_px * crack_step * np.sin(crack_angle)
 

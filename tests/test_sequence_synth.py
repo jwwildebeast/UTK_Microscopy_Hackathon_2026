@@ -83,3 +83,40 @@ def test_make_synthetic_sequence_accepts_crack_region_kwarg():
     )
     assert len(out["current_frames"]) == 8
     assert out["fail_frame"] is not None
+
+
+def test_precursor_frames_zero_is_byte_identical_to_current_behavior():
+    crop = _crop()
+    out_a = make_synthetic_sequence(crop, np.random.default_rng(7), n_frames=20, fail_prob=1.0)
+    out_b = make_synthetic_sequence(crop, np.random.default_rng(7), n_frames=20, fail_prob=1.0, precursor_frames=0)
+    assert out_a["fail_frame"] == out_b["fail_frame"]
+    for frame_a, frame_b in zip(out_a["current_frames"], out_b["current_frames"]):
+        np.testing.assert_array_equal(frame_a, frame_b)
+
+
+def test_precursor_frames_produces_nonzero_displacement_before_fail_frame():
+    # precursor_frames doesn't consume any rng draws (it's only used in the
+    # per-frame jump_px formula), so the same seed with and without it gives
+    # the same fail_frame and the same crack direction/noise -- the only
+    # difference is the jump_px schedule itself. That isolates the precursor
+    # effect instead of comparing against a fail_prob=0.0 run, whose rng
+    # stream diverges after the extra fail_frame draw.
+    crop = _crop()
+    seq_with_precursor = make_synthetic_sequence(
+        crop, np.random.default_rng(3), n_frames=20, fail_prob=1.0, fail_horizon_frac=(0.6, 0.6), precursor_frames=5,
+    )
+    seq_without_precursor = make_synthetic_sequence(
+        crop, np.random.default_rng(3), n_frames=20, fail_prob=1.0, fail_horizon_frac=(0.6, 0.6), precursor_frames=0,
+    )
+    fail_frame = seq_with_precursor["fail_frame"]
+    assert fail_frame == seq_without_precursor["fail_frame"]
+
+    before_window = fail_frame - 5 - 1
+    np.testing.assert_array_equal(
+        seq_with_precursor["current_frames"][before_window],
+        seq_without_precursor["current_frames"][before_window],
+    )
+    assert not np.array_equal(
+        seq_with_precursor["current_frames"][fail_frame - 1],
+        seq_without_precursor["current_frames"][fail_frame - 1],
+    )
