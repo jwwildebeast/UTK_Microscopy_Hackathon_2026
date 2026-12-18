@@ -34,3 +34,14 @@ def test_make_synthetic_pair_shapes():
     for key in ("I0", "I1", "u", "v"):
         assert sample[key].shape == (128, 128)
         assert sample[key].dtype == np.float32
+
+def test_make_synthetic_pair_includes_strain_keys_matching_displacement_to_strain():
+    from aidic.strain import displacement_to_strain
+    crop = np.random.default_rng(4).random((128, 128)).astype(np.float32)
+    rng = np.random.default_rng(5)
+    sample = make_synthetic_pair(crop, rng)
+    expected = displacement_to_strain(sample["u"], sample["v"])
+    for key in ("exx", "eyy", "exy"):
+        assert sample[key].shape == (128, 128)
+        assert sample[key].dtype == np.float32
+        assert np.allclose(sample[key], expected[key])
