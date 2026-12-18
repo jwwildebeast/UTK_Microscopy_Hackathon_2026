@@ -1,5 +1,7 @@
 import time
-from typing import Callable
+from typing import Callable, Literal
+
+StrainSource = Literal["direct", "derived"]
 
 import numpy as np
 import torch
@@ -32,8 +34,10 @@ def process_frame(
     step: int = 32,
     subset: int = 64,
     search: int = 12,
-    strain_source: str = "derived",
+    strain_source: StrainSource = "derived",
 ) -> dict:
+    if strain_source not in ("direct", "derived"):
+        raise ValueError(f"strain_source must be 'direct' or 'derived', got {strain_source!r}")
     is_strain_model = getattr(model, "predict_strain", False)
     if strain_source == "direct" and not is_strain_model:
         raise ValueError("strain_source='direct' requires a model built with predict_strain=True")
@@ -106,7 +110,7 @@ def run_live_pipeline(
     step: int = 32,
     subset: int = 64,
     search: int = 12,
-    strain_source: str = "derived",
+    strain_source: StrainSource = "derived",
 ) -> list[dict]:
     device = _resolve_device(model, device)  # resolve once, not per frame
     model.to(device)

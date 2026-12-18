@@ -66,6 +66,16 @@ def test_process_frame_direct_strain_raises_for_non_strain_model():
         pass
 
 
+def test_process_frame_rejects_unknown_strain_source():
+    model = DisplacementNet(base_channels=4, max_disp_px=5.0, predict_strain=True)
+    ref, cur = _tiny_images()
+    try:
+        process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3, strain_source="bogus")
+        assert False, "expected ValueError"
+    except ValueError:
+        pass
+
+
 def test_process_frame_includes_physical_units_when_pixel_size_given():
     model = _tiny_model()
     ref, cur = _tiny_images()
