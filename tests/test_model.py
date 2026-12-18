@@ -1,5 +1,5 @@
 import torch
-from aidic.model import DisplacementNet, displacement_loss, load_checkpoint
+from aidic.model import DisplacementNet, displacement_loss, displacement_strain_loss, load_checkpoint
 
 def test_output_shape():
     model = DisplacementNet()
@@ -39,6 +39,66 @@ def test_load_checkpoint_restores_max_disp_px_and_weights(tmp_path):
     x = torch.rand(1, 2, 32, 32)
     assert torch.allclose(loaded(x), model(x))
 
+
+def test_predict_strain_output_shapes():
+    model = DisplacementNet(base_channels=4, predict_strain=True)
+    x = torch.rand(2, 2, 64, 64)
+    disp, strain = model(x)
+    assert disp.shape == (2, 2, 64, 64)
+    assert strain.shape == (2, 3, 64, 64)
+
+def test_predict_strain_disp_bounded_strain_unbounded():
+    model = DisplacementNet(max_disp_px=20.0, predict_strain=True)
+    with torch.no_grad():
+        model.out_conv.weight.fill_(1e3)
+        model.out_conv.bias.fill_(1e3)
+    x = torch.rand(1, 2, 64, 64)
+    disp, strain = model(x)
+    assert torch.all(disp.abs() <= 20.0 + 1e-4)
+    assert torch.isfinite(strain).all()
+    assert strain.abs().max() > 20.0  # not squashed like displacement
+
+def test_load_checkpoint_defaults_predict_strain_false_for_old_checkpoint(tmp_path):
+    model = DisplacementNet(max_disp_px=17.0, base_channels=8)
+    ckpt_path = tmp_path / "model.pt"
+    torch.save(
+        {"model_state_dict": model.state_dict(), "max_disp_px": 17.0, "base_channels": 8},
+        ckpt_path,
+    )
+    loaded = load_checkpoint(ckpt_path, device="cpu")
+    assert loaded.predict_strain is False
+    x = torch.rand(1, 2, 32, 32)
+    assert torch.allclose(loaded(x), model(x))
+
+def test_load_checkpoint_restores_predict_strain_true(tmp_path):
+    model = DisplacementNet(max_disp_px=17.0, base_channels=8, predict_strain=True)
+    ckpt_path = tmp_path / "model.pt"
+    torch.save(
+        {
+            "model_state_dict": model.state_dict(), "max_disp_px": 17.0,
+            "base_channels": 8, "predict_strain": True,
+        },
+        ckpt_path,
+    )
+    loaded = load_checkpoint(ckpt_path, device="cpu")
+    assert loaded.predict_strain is True
+    disp, strain = loaded(torch.rand(1, 2, 32, 32))
+    assert disp.shape == (1, 2, 32, 32) and strain.shape == (1, 3, 32, 32)
+
+def test_displacement_strain_loss_near_zero_when_pred_equals_target():
+    disp = torch.zeros(1, 2, 16, 16)
+    strain = torch.zeros(1, 3, 16, 16)
+    loss = displacement_strain_loss(disp, strain, disp, strain)
+    assert loss.item() < 1e-6
+
+def test_displacement_strain_loss_isolates_strain_term_via_weight():
+    disp = torch.zeros(1, 2, 8, 8)
+    target_strain = torch.zeros(1, 3, 8, 8)
+    pred_strain = torch.ones(1, 3, 8, 8)
+    zero_weighted = displacement_strain_loss(disp, pred_strain, disp, target_strain, strain_weight=0.0)
+    full_weighted = displacement_strain_loss(disp, pred_strain, disp, target_strain, strain_weight=1.0)
+    assert zero_weighted.item() < 1e-6
+    assert full_weighted.item() > 0.5
 
 def test_tiny_overfit_reduces_loss():
     torch.manual_seed(0)
