@@ -122,8 +122,11 @@ up to 30\,px), the learned model is roughly 4$\times$ more accurate than the
 classical baseline, at a few $\times$ the latency --- both far faster than needed to
 keep pace with image acquisition (Table~\ref{tab:bench}). A second, smaller-scale
 model with a direct strain-output head shows that predicting strain directly beats
-deriving it from that same network's own displacement by finite differences, and
-both beat a zero-strain sanity baseline (Table~\ref{tab:strain}).
+deriving it from that same network's own displacement by finite differences
+(Table~\ref{tab:strain}). The classical grid method's strain is included too, but
+at this patch size it is uninformative: its required subset/margin leaves only one
+measurement point per axis, so its strain estimate is a near-constant field and
+scores essentially the same as guessing zero strain everywhere.
 
 \begin{table}[h]
     \centering
@@ -148,7 +151,8 @@ both beat a zero-strain sanity baseline (Table~\ref{tab:strain}).
             Strain source & RMSE \\
             \midrule
             Direct (CNN head) & 0.076 \\
-            Derived (finite diff.) & 0.131 \\
+            Derived (finite diff.) & 0.142 \\
+            Classical FFT grid & 0.103 \\
             Zero (sanity) & 0.103 \\
             \bottomrule
         \end{tabular}
@@ -176,10 +180,12 @@ classical reference for verifying dense strain. Incremental tracking across
 long sequences, ROI masking, and force/timestamp ingestion are all named in
 the task brief but not exercised, since the data provided had no multi-frame
 series or that metadata; cracks are represented as discontinuities during
-training but not explicitly segmented. Finally, the strain benchmark is
-CNN-only --- Table~\ref{tab:strain} has no classical-DIC row, so the task's
-three-way comparison is incomplete --- and the model's valid displacement
-range ($\pm$30\,px) and length scale must be chosen manually per
+training but not explicitly segmented. Finally, Table~\ref{tab:strain}'s classical
+row is a correct but weak comparison: at the small patch size the strain-head model
+was trained and validated on, the classical grid method is structurally unable to
+resolve spatial strain variation, so the comparison does not show what classical
+DIC can do with a subset/margin suited to its own patch size, and the model's valid
+displacement range ($\pm$30\,px) and length scale must still be chosen manually per
 material/magnification rather than auto-calibrated.
 
 \section*{Conclusion}

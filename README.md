@@ -85,13 +85,14 @@ On a synthetic validation set (50 samples, different seed than training, same di
 
 The learned model is ~4x more accurate than the classical baseline at this displacement scale, at a few times the per-image latency — both are well within "fast enough to run during a test" (tens of milliseconds, vs. classical DIC's typical per-point iterative optimization). See **Known limitations** below for why the classical baseline's number looks worse than it would at smaller displacement scales.
 
-A second, smaller-scale model trained with `predict_strain=True` (`checkpoints/displacement_strain_net.pt`) shows that predicting strain directly beats deriving it from that same network's own displacement by finite differences, and both beat a zero-strain sanity baseline (50 synthetic samples, strain RMSE):
+A second, smaller-scale model trained with `predict_strain=True` (`checkpoints/displacement_strain_net.pt`) shows that predicting strain directly beats deriving it from that same network's own displacement by finite differences (50 synthetic samples, strain RMSE). The classical FFT grid method's strain is included too, but at this patch size it's a weak comparison, not a strong one: `run_benchmark` now upsamples its sparse displacement grid to a dense field and derives strain from it the same way, but the subset/margin this patch size requires leaves only one measurement point per axis, so its "strain" is a near-constant field and scores the same as guessing zero everywhere:
 
-| Strain source              | RMSE   |
-|-----------------------------|--------|
-| Direct (CNN head)           | 0.076  |
-| Derived (finite difference) | 0.131  |
-| Zero (sanity baseline)      | 0.103  |
+| Strain source                | RMSE   |
+|-------------------------------|--------|
+| Direct (CNN head)             | 0.076  |
+| Derived (finite difference)   | 0.142  |
+| Classical FFT grid            | 0.103  |
+| Zero (sanity baseline)        | 0.103  |
 
 On the real image pairs: the trained CNN produces displacement fields with means close to independently-measured ground truth on the SEM pair (see **Known limitations**, finding 2, for how that ground truth was actually measured) and correspondingly sane strain fields — see notebook 03's demo plots. A third real pair (`new_imgs/Corum_DIC_*.tif`, notebook 05) gives the best real-pair classical confidence seen so far (mean 0.198, vs. 0.03-0.08 on the original two pairs) and displacement in the same range as classical (mean v: 10.84px classical vs. 6.33px learned) — still below the 0.5 fallback threshold needed to score dense agreement, but a useful second real-image check beyond the two pairs provided with the task.
 
@@ -128,7 +129,7 @@ Beyond those seven:
 - No incremental/accumulated tracking across long image sequences yet (only single reference-vs-current pairs; the task's "previous result as initial guess" / large-deformation accumulation mode is not implemented). The data provided (2 reference/current pairs, not a time series) means this couldn't be validated against real multi-frame data even if built.
 - No region-of-interest (ROI) mask support, and no ingestion of the task brief's force/crosshead-displacement/timestamp CSV — both named as expected inputs (Section 4) but not part of the 4 images actually provided, so there was nothing to validate this against.
 - No dedicated crack segmentation — the confidence map may dip near high-residual regions (which includes cracks), but there is no explicit discontinuity-aware model.
-- No classical-DIC strain-error benchmark row: `run_benchmark` reports direct-vs-derived strain RMSE for a `predict_strain=True` model (see above), but does not also upsample the sparse classical baseline's displacement to a dense field and score its derived strain against ground truth, so the three-way comparison (classical vs. CNN-derived vs. CNN-direct) the task brief implies is not complete.
+- The classical row in the strain-RMSE table (see above) is a correct but weak comparison, not a strong one: `run_benchmark` upsamples the classical baseline's sparse displacement grid to a dense field and scores its derived strain the same way as the CNN's, but at the small patch size the strain-head model is validated on, the classical method's own subset/margin requirements leave only one measurement point per axis, so it cannot resolve any spatial strain variation at all — the comparison doesn't show what classical DIC could do with a subset/margin sized for its own patch, just that it has none to spare at this one.
 - The real-pair demos (notebooks 03 and 04) run on a single 512×512 center crop of each real image, not the full image via tiling. The model's receptive field and the benchmark are both validated at 256×256 patches; full-image tiling would need to handle patch-boundary stitching, which isn't implemented here.
 - A learned cost-volume / RAFT-or-PWC-Net-style optical-flow network would likely improve accuracy further; this baseline uses a simpler direct-regression CNN to get a complete, working pipeline built first.
 - No live microscope/testing-machine hardware integration — the pipeline runs on static image pairs (or lists of them) and reports per-image runtime, which stands in for "fast enough to keep up with a running test."

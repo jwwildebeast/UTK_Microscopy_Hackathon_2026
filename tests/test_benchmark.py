@@ -37,6 +37,12 @@ def test_run_benchmark_reports_strain_error_for_strain_model():
     assert "strain" in result
     assert result["strain"]["direct_rmse"] >= 0.0
     assert result["strain"]["derived_rmse"] >= 0.0
+    assert result["strain"]["classical_rmse"] >= 0.0
+
+def test_run_benchmark_reports_classical_strain_for_non_strain_model_too():
+    model = DisplacementNet(base_channels=8)
+    result = run_benchmark(model, REFS, n_samples=4, patch_size=64, device="cpu")
+    assert result["classical"]["strain_rmse"] >= 0.0
 
 def test_run_benchmark_omits_strain_key_for_non_strain_model():
     model = DisplacementNet(base_channels=8)

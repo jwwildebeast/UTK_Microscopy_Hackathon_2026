@@ -36,12 +36,13 @@ On the synthetic validation set (same displacement range the model was trained f
 | Classical FFT phase-correlation | 18.53 | 1.9 |
 | Learned CNN | 4.48 | 7.5 |
 
-A second, smaller-scale model with a direct strain-output head shows that predicting strain directly beats deriving it from that same network's own displacement by finite differences, and both beat a zero-strain sanity baseline:
+A second, smaller-scale model with a direct strain-output head shows that predicting strain directly beats deriving it from that same network's own displacement by finite differences. The classical grid method's strain is included too, but at this patch size it is uninformative: its required subset/margin leaves only one measurement point per axis, so its strain estimate is a near-constant field and scores essentially the same as guessing zero strain everywhere:
 
 | Strain source | RMSE |
 |---|---|
 | Direct (CNN head) | 0.076 |
-| Derived (finite difference) | 0.131 |
+| Derived (finite difference) | 0.142 |
+| Classical FFT grid | 0.103 |
 | Zero (sanity) | 0.103 |
 
 The classical number looks worse than it would at smaller displacement scales (see Limitations); the full live pipeline runs at roughly 85-220 ms per 512×512 frame on real images. A second, real-image validation pair (`new_imgs/Corum_DIC_*.tif`, a conventional airbrushed speckle pattern) gives the best real-pair classical confidence seen (mean 0.20 vs. 0.03-0.08 on the original two pairs) and displacement in the same range as classical (mean v 10.8px vs. 6.3px), though still below the 0.5 fallback threshold needed to score dense agreement.
@@ -52,7 +53,7 @@ This is a working baseline, not a competition-grade production system. The most 
 
 - **Sparse agreement is limited on the real images.** At the demo threshold, unsupported points are marked unmeasured rather than filled with low-confidence classical values. The cracked light-microscopy pair has no reliable classical reference for verifying dense strain.
 - **No incremental tracking across long sequences, ROI masking, or force/timestamp ingestion** — all named in the task brief but not exercised, since the data provided had no multi-frame series or that metadata. Cracks are represented as discontinuities during training but not explicitly segmented.
-- **The strain benchmark is CNN-only** (the table above has no classical-DIC row, so the task's three-way comparison is incomplete), and the model's valid displacement range (±30 px) and length scale must be chosen manually per material/magnification rather than auto-calibrated.
+- **The strain table's classical row is a correct but weak comparison.** At the small patch size the strain-head model was trained and validated on, the classical grid method's own subset/margin requirements leave only one measurement point per axis, so it cannot resolve any spatial strain variation there; the model's valid displacement range (±30 px) and length scale must still be chosen manually per material/magnification rather than auto-calibrated.
 
 ## Conclusion
 
