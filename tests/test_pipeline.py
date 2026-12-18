@@ -36,6 +36,36 @@ def test_process_frame_returns_expected_keys_and_shapes():
     assert result["runtime_ms"] >= 0.0
 
 
+def test_process_frame_default_strain_source_is_derived_for_strain_model():
+    from aidic.strain import displacement_to_strain
+    torch.manual_seed(0)
+    model = DisplacementNet(base_channels=4, max_disp_px=5.0, predict_strain=True)
+    ref, cur = _tiny_images()
+    result = process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3)
+    expected = displacement_to_strain(result["u"], result["v"])
+    assert np.allclose(result["strain"]["exx"], expected["exx"])
+
+
+def test_process_frame_direct_strain_uses_model_strain_channels():
+    torch.manual_seed(0)
+    model = DisplacementNet(base_channels=4, max_disp_px=5.0, predict_strain=True)
+    ref, cur = _tiny_images()
+    direct = process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3, strain_source="direct")
+    derived = process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3, strain_source="derived")
+    assert direct["strain"]["exx"].shape == ref.shape
+    assert not np.allclose(direct["strain"]["exx"], derived["strain"]["exx"])
+
+
+def test_process_frame_direct_strain_raises_for_non_strain_model():
+    model = _tiny_model()
+    ref, cur = _tiny_images()
+    try:
+        process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3, strain_source="direct")
+        assert False, "expected ValueError"
+    except ValueError:
+        pass
+
+
 def test_process_frame_includes_physical_units_when_pixel_size_given():
     model = _tiny_model()
     ref, cur = _tiny_images()
