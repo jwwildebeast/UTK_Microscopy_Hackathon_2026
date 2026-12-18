@@ -4,7 +4,7 @@ This gets you from a fresh clone to running AI-DIC on the provided sample images
 
 ## 1. Setup
 
-Requires Python 3.11+.
+Requires Python 3.11+. Works on Linux and macOS. Run these from the repo root:
 
 macOS / Linux:
 
@@ -13,6 +13,17 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
 ```
+
+**Linux with an NVIDIA GPU:** the default `torch` wheel from PyPI is built for the newest CUDA release and may be too new for your GPU driver (`torch.cuda.is_available()` returns `False` with a "driver too old" warning). Check the highest CUDA version your driver supports with `nvidia-smi` (top-right corner), then install the matching build, e.g. for CUDA 12.6:
+
+```bash
+pip install --force-reinstall torch --index-url https://download.pytorch.org/whl/cu126
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"   # should print True
+```
+
+The device is picked automatically wherever it matters (`aidic.device.default_device()`: NVIDIA GPU `cuda` > Apple Silicon `mps` > `cpu`); pass `device=...` explicitly to override it.
+
+`requirements.txt` pins the tested direct dependencies (`pip install -r requirements.txt`, from the repo root); it deliberately leaves `torch` unpinned so you can install the build for your hardware as above.
 
 Windows (PowerShell):
 
@@ -37,7 +48,7 @@ python -c "from aidic.device import describe_device; print(describe_device())"
 pytest -q
 ```
 
-You should see `70 passed`. If `import aidic` fails with `ModuleNotFoundError` even though `pip show aidic` reports it installed, and your `.venv` lives under `~/Documents` (or another iCloud Drive-synced folder): iCloud can set the macOS "hidden" file flag on files inside `.venv/lib/.../site-packages`, including the editable install's `.pth` file. Python 3.13+ silently skips any `.pth` file with that flag set (a deliberate security change in `site.py`), so the editable install's path never makes it onto `sys.path`. Fix:
+You should see all tests passing. If `import aidic` fails with `ModuleNotFoundError` even though `pip show aidic` reports it installed, and your `.venv` lives under `~/Documents` (or another iCloud Drive-synced folder): iCloud can set the macOS "hidden" file flag on files inside `.venv/lib/.../site-packages`, including the editable install's `.pth` file. Python 3.13+ silently skips any `.pth` file with that flag set (a deliberate security change in `site.py`), so the editable install's path never makes it onto `sys.path`. Fix:
 
 ```bash
 chflags -R nohidden .venv
@@ -55,7 +66,7 @@ $env:PYTHONPATH="$PWD\src"; pytest -q      # Windows PowerShell
 Run the notebooks in `notebooks/` in order (`jupyter notebook` or `jupyter nbconvert --execute`):
 
 1. **`01_synthetic_data_demo.ipynb`** — generates and visualizes a few synthetic training pairs. No checkpoint needed.
-2. **Train, then `02_train_baseline_model.ipynb`** — run `python scripts/run_training.py` from the repo root to train the CNN from scratch (~2 hours on an Apple M2 Max GPU; much longer on CPU alone). It saves `checkpoints/displacement_net.pt`; the notebook then plots the loss curve. Add `--num-workers 4` to speed up data generation, or `--device cpu` to force CPU. **Skip training if you already have a checkpoint** (checkpoints are gitignored, so get one from a teammate or train it yourself) — steps 3 and 4 just load whatever's there.
+2. **Train, then `02_train_baseline_model.ipynb`** — run `python scripts/run_training.py` from the repo root to train the CNN from scratch (~2 hours on an Apple M2 Max GPU; much longer on CPU alone). It writes `checkpoints/displacement_net.pt` and `checkpoints/training_history.json`; the notebook plots the latter. The device is auto-detected, and `--num-workers N` controls parallel synthetic-data generation (default: up to 8). **Skip training if you already have a checkpoint**; it is gitignored, and notebooks 03–05 load whatever is present.
 3. **`03_benchmark_and_demo.ipynb`** — benchmarks the classical baseline vs. the CNN on synthetic data, then runs both on the 4 provided real images.
 4. **`04_live_pipeline_demo.ipynb`** — runs the live per-frame pipeline (CNN + confidence/fallback + strain) on the real images.
 5. **`05_new_image_pair_demo.ipynb`** — runs both methods on a third real pair in `new_imgs/`; a useful reference if you're about to try your own images (step 5 below), since it's a worked example of the same workflow on data this project wasn't originally built around.
@@ -152,6 +163,7 @@ train(
     reference_paths=["path/to/your/reference1.tif", "path/to/your/reference2.tif"],
     epochs=15,
     device="auto",  # or "cuda" / "mps" / "cpu"
+    num_workers=8,  # parallel synthetic-data generation; 0 = single process
     checkpoint_path="checkpoints/my_model.pt",
     max_disp_px=<your estimated max displacement in pixels>,
     length_scale_px=<roughly 2-3x your expected speckle/feature size>,

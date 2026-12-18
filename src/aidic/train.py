@@ -4,8 +4,9 @@ import torch
 from torch.utils.data import DataLoader
 
 from aidic.dataset import SyntheticDICDataset
-from aidic.device import DeviceLike, get_device
+from aidic.device import DeviceLike, default_device, get_device
 from aidic.model import DisplacementNet, displacement_loss, displacement_strain_loss
+from aidic.synth import SynthConfig
 
 
 def train(
@@ -14,7 +15,7 @@ def train(
     batch_size: int = 16,
     patch_size: int = 256,
     lr: float = 1e-3,
-    device: DeviceLike = "auto",
+    device: DeviceLike = None,
     checkpoint_path: str = "checkpoints/displacement_net.pt",
     dataset_length: int = 4000,
     max_disp_px: float = 6.0,
@@ -22,14 +23,16 @@ def train(
     num_workers: int = 0,
     predict_strain: bool = False,
     strain_weight: float = 1.0,
+    shuffle: bool = True,
+    synth_config: SynthConfig | None = None,
 ) -> dict:
     """Train DisplacementNet on synthetic data.
 
-    ``device="auto"`` picks CUDA -> MPS -> CPU (see ``aidic.device``).
-    ``num_workers > 0`` parallelizes synthetic-data generation across CPU
-    processes; on Windows and macOS this requires the calling script to be
-    guarded by ``if __name__ == "__main__":`` (spawn-based multiprocessing).
+    ``device=None`` and ``device="auto"`` select CUDA -> MPS -> CPU. Positive
+    ``num_workers`` parallelizes synthetic-data generation across CPU processes.
     """
+    if device is None:
+        device = default_device()
     device = get_device(device)
 
     dataset = SyntheticDICDataset(
@@ -38,14 +41,18 @@ def train(
         length=dataset_length,
         max_disp_px=max_disp_px,
         length_scale_px=length_scale_px,
+        synth_config=synth_config,
     )
     loader = DataLoader(
         dataset,
         batch_size=batch_size,
-        shuffle=True,
+        shuffle=shuffle,
         num_workers=num_workers,
-        pin_memory=(device.type == "cuda"),
         persistent_workers=num_workers > 0,
+        # Avoid deadlocks when torch workers coexist with GPU threads and use the
+        # portable context required by Windows and macOS.
+        multiprocessing_context="spawn" if num_workers > 0 else None,
+        pin_memory=(device.type == "cuda"),
     )
 
     model = DisplacementNet(max_disp_px=max_disp_px, predict_strain=predict_strain).to(device)
@@ -56,19 +63,25 @@ def train(
     for _ in range(epochs):
         epoch_losses = []
         for batch in loader:
-            inputs = torch.cat([batch["I0"], batch["I1"]], dim=1).to(device, non_blocking=non_blocking)
-            target_disp = torch.stack([batch["u"], batch["v"]], dim=1).to(device, non_blocking=non_blocking)
+            inputs = torch.cat([batch["I0"], batch["I1"]], dim=1).to(
+                device, non_blocking=non_blocking
+            )
+            target_disp = torch.stack([batch["u"], batch["v"]], dim=1).to(
+                device, non_blocking=non_blocking
+            )
+            valid = batch["valid"].to(device, non_blocking=non_blocking) if "valid" in batch else None
 
             optimizer.zero_grad()
             if predict_strain:
                 target_strain = batch["strain"].to(device, non_blocking=non_blocking)
                 pred_disp, pred_strain = model(inputs)
                 loss = displacement_strain_loss(
-                    pred_disp, pred_strain, target_disp, target_strain, strain_weight=strain_weight
+                    pred_disp, pred_strain, target_disp, target_strain,
+                    strain_weight=strain_weight, valid=valid,
                 )
             else:
                 pred = model(inputs)
-                loss = displacement_loss(pred, target_disp)
+                loss = displacement_loss(pred, target_disp, valid=valid)
             loss.backward()
             optimizer.step()
             epoch_losses.append(loss.item())
@@ -77,7 +90,6 @@ def train(
 
     checkpoint_path = Path(checkpoint_path)
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-    # Save CPU tensors so the checkpoint loads on any machine, GPU or not.
     state_dict = {k: v.detach().cpu() for k, v in model.state_dict().items()}
     torch.save(
         {
@@ -85,6 +97,7 @@ def train(
             "max_disp_px": max_disp_px,
             "base_channels": model.base_channels,
             "predict_strain": predict_strain,
+            "synth_config": (synth_config or SynthConfig()).to_dict(),
         },
         checkpoint_path,
     )

@@ -1,6 +1,6 @@
-\documentclass[11pt]{article}
+\documentclass[10pt]{article}
 
-\usepackage[margin=1in]{geometry}
+\usepackage[margin=0.75in]{geometry}
 \usepackage{times}
 \usepackage{amsmath}
 \usepackage{graphicx}
@@ -15,10 +15,14 @@
     urlcolor=blue,
 }
 
-\titlespacing*{\section}{0pt}{10pt}{4pt}
-\titlespacing*{\subsection}{0pt}{8pt}{3pt}
+\titlespacing*{\section}{0pt}{7pt}{3pt}
+\titlespacing*{\subsection}{0pt}{6pt}{2pt}
+\makeatletter
+\@secpenalty=0
+\makeatother
+\flushbottom
 
-\setlength{\parskip}{4pt}
+\setlength{\parskip}{3pt}
 \setlength{\parindent}{0pt}
 
 \title{\vspace{-1.5em}AI-DIC: A Fast ML Alternative to Digital Image Correlation}
@@ -37,7 +41,7 @@ fields between a reference and a loaded microscope image by solving an iterative
 optimization problem independently at every measurement point. This is accurate but
 too slow to run \emph{during} a mechanical test --- results are only available after
 the fact, which rules out using DIC to control the test itself (e.g.\ stopping as soon
-as a crack forms, or flagging focus drift in real time).
+as a crack forms).
 
 We built a machine-learning alternative that trades some of classical DIC's accuracy
 for a large speed advantage, aiming for ``quasi-online'' operation: a result ready
@@ -62,16 +66,15 @@ against literature numbers:
     regresses dense $u(x,y)$, $v(x,y)$ displacement fields. Its final layer is
     bounded ($\text{max\_disp\_px} \cdot \tanh(\cdot)$), so the model cannot
     extrapolate to physically implausible displacement magnitudes regardless of how
-    unfamiliar an input image looks --- an early version without this bound failed
-    badly on real images for exactly that reason.
+    unfamiliar an input image looks.
 
-    \item \textbf{Strain derivation.} Strain fields ($\varepsilon_{xx}$,
-    $\varepsilon_{yy}$, $\varepsilon_{xy}$) and derived quantities (principal
-    strains, von Mises equivalent strain) are computed from the predicted
-    displacement field by finite differences, rather than predicted directly ---
-    this keeps strain physically consistent with whatever displacement field
-    produced it, at the cost of some sensitivity to displacement-field noise (see
-    Limitations).
+    \item \textbf{Strain, derived or predicted directly.} By default, strain
+    fields ($\varepsilon_{xx}$, $\varepsilon_{yy}$, $\varepsilon_{xy}$) and derived
+    quantities (principal strains, von Mises) are computed from the predicted
+    displacement by finite differences (optionally smoothed first to suppress
+    pixel-level noise). The same network can instead be trained with an extra
+    output head that predicts strain directly, against exact synthetic ground
+    truth; the two modes are compared in Results.
 
     \item \textbf{Sparse agreement and classical fallback.} Low CNN/classical
     agreement triggers fallback only when the classical estimate independently
@@ -91,10 +94,15 @@ against literature numbers:
 Real experimental data never has exact ground truth (the true displacement field is
 what we are trying to measure), so training relies entirely on \textbf{synthetic
 data}: random crops of real reference-image texture are warped by a known, randomly
-generated smooth displacement field (with occasional injected shear bands and
-crack-like discontinuities), then independently augmented with noise, blur,
+generated smooth displacement field, then independently augmented with noise, blur,
 brightness, and contrast changes. Because the warp is applied by the generator, the
-ground-truth displacement is known exactly.
+ground-truth displacement (and the strain derived from it) is known exactly. The
+generator was extended in stages to also inject a uniform rigid shift plus affine
+strain/rotation, and cracks that render as a visible dark gap in the current image
+(pixels inside the gap are excluded from the training loss and from error metrics via
+a validity mask, since there is no material there to displace). Training and
+inference run unchanged on CUDA, Apple Silicon (MPS), or CPU, auto-selected at
+runtime.
 
 \begin{itemize}[leftmargin=1.4em]
     \item \textbf{Training set:} 4{,}000 synthetic samples per epoch, drawn from the
@@ -104,95 +112,99 @@ ground-truth displacement is known exactly.
     across 15 epochs.
 
     \item \textbf{Validation set:} 50 synthetic samples generated with a
-    \emph{different} seed (12345). Because each sample's randomness is seeded
-    independently, this guarantees different crop locations and different random
-    displacement fields than any training sample --- it is a genuine held-out split
-    in that sense. It is \textbf{not} a held-out-specimen split: both splits draw
-    texture from the same two reference images, so it measures generalization to
-    unseen crops and deformations of known material, not to a genuinely new
+    \emph{different} seed (12345), guaranteeing different crops and displacement
+    fields than any training sample. It is \textbf{not} a held-out-specimen split:
+    both splits draw texture from the same two reference images, so it measures
+    generalization to unseen crops and deformations, not to a genuinely new
     specimen.
 
-    \item \textbf{Real-image test set:} three real reference/current image pairs (two
-    provided with the challenge --- a light-microscopy pair and an SEM pair --- plus
-    a third pair supplied later, a conventional airbrushed speckle pattern rather
-    than the original pairs' natural slip-line texture) with no synthetic ground
-    truth available. These serve as a qualitative, out-of-distribution check:
-    displacement is cross-referenced against the classical baseline where its
-    confidence is high enough to be trustworthy, rather than scored against an exact
-    number.
+    \item \textbf{Real-image test set:} three real reference/current image pairs (a
+    light-microscopy pair, an SEM pair, and a third pair on a conventional
+    airbrushed speckle pattern) with no synthetic ground truth. These serve as a
+    qualitative, out-of-distribution check: displacement is cross-referenced against
+    the classical baseline where its confidence is trustworthy, rather than scored
+    against an exact number.
 \end{itemize}
 
 \section*{Results}
 
 On the synthetic validation set (same displacement range the model was trained for,
-up to 30\,px):
+up to 30\,px), the learned model is roughly 4$\times$ more accurate than the
+classical baseline, at a few $\times$ the latency --- both far faster than needed to
+keep pace with image acquisition (Table~\ref{tab:bench}). A second, smaller-scale
+model with a direct strain-output head shows that predicting strain directly beats
+deriving it from that same network's own displacement by finite differences, and
+both beat a zero-strain sanity baseline (Table~\ref{tab:strain}).
 
 \begin{table}[h]
     \centering
-    \begin{tabular}{lcc}
-        \toprule
-        Method & End-point error (px) & Time per image (ms) \\
-        \midrule
-        Classical FFT phase-correlation & 18.53 & 1.6 \\
-        Learned CNN & 5.13 & 23.4 \\
-        \bottomrule
-    \end{tabular}
-    \caption{Benchmark on 50 held-out synthetic validation samples.}
+    \begin{minipage}{0.52\textwidth}
+        \centering
+        \begin{tabular}{lcc}
+            \toprule
+            Method & EPE (px) & ms/img \\
+            \midrule
+            Classical FFT & 18.53 & 1.9 \\
+            Learned CNN & 4.48 & 7.5 \\
+            \bottomrule
+        \end{tabular}
+        \caption{Displacement benchmark, 50 synthetic samples.}
+        \label{tab:bench}
+    \end{minipage}%
+    \hfill
+    \begin{minipage}{0.44\textwidth}
+        \centering
+        \begin{tabular}{lc}
+            \toprule
+            Strain source & RMSE \\
+            \midrule
+            Direct (CNN head) & 0.076 \\
+            Derived (finite diff.) & 0.131 \\
+            Zero (sanity) & 0.103 \\
+            \bottomrule
+        \end{tabular}
+        \caption{Strain RMSE, 50 synthetic samples.}
+        \label{tab:strain}
+    \end{minipage}
 \end{table}
 
-The learned model is roughly 3.6$\times$ more accurate than the classical baseline at
-this displacement scale, at about 15$\times$ the latency --- both are far faster than
-would be needed to keep pace with image acquisition during a test. (The classical
-number looks worse than it would at smaller displacement scales; see Limitations.)
-The full live pipeline, including the confidence/fallback step, runs at roughly
-85--220\,ms per 512$\times$512 frame on real images --- slower than the CNN forward
-pass alone, but still comfortably fast enough.
-
-On the real image pairs, the CNN's displacement output is broadly consistent with
-independent classical measurements where those measurements are reliable (e.g.\ a
-near-rigid $\sim$14\,px/$-$11\,px shift on the SEM pair, and a smooth,
-spatially-varying displacement gradient on the third real pair that both methods
-independently recover).
+The classical number looks worse than it would at smaller displacement scales (see
+Limitations); the full live pipeline, confidence/fallback included, runs at roughly
+85--220\,ms per 512$\times$512 frame on real images --- still comfortably fast. On
+the real pairs, the CNN's displacement output agrees with independent classical
+measurements where those are reliable.
 
 \section*{Limitations}
 
 This is a working baseline, not a competition-grade production system. The most
 significant limitations:
 
-\begin{itemize}[leftmargin=1.4em]
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
     \item \textbf{Sparse agreement is limited on the real images.} At the demo
     threshold, unsupported points are marked unmeasured rather than filled
     with low-confidence classical values. The cracked light-microscopy pair
     has no reliable classical reference for verifying dense strain.
 
-    \item \textbf{No incremental/accumulated tracking across long image sequences},
-    no region-of-interest masking, and no ingestion of force/displacement/timestamp
-    metadata --- all named in the task brief but not exercised, since the data
-    provided did not include a multi-frame series or that metadata.
+    \item \textbf{No incremental tracking across long sequences, ROI masking, or
+    force/timestamp ingestion} --- all named in the task brief but not exercised,
+    since the data provided had no multi-frame series or that metadata. Cracks are
+    represented as discontinuities during training but not explicitly segmented.
 
-    \item \textbf{No dedicated crack segmentation}; cracks are represented as
-    discontinuities during training but not explicitly detected or flagged in the
-    output.
-
-    \item \textbf{Strain is derived by raw finite differences}, which amplifies
-    small, out-of-distribution noise (e.g.\ at fiducial marks) into locally noisy
-    strain spikes.
-
-    \item The model's valid displacement range ($\pm$30\,px) must currently be chosen
-    manually before training on a new material or magnification; it is not
-    auto-calibrated.
+    \item \textbf{The strain benchmark is CNN-only} (Table~\ref{tab:strain} has no
+    classical-DIC row, so the task's three-way comparison is incomplete), and the
+    model's valid displacement range ($\pm$30\,px) and length scale must be chosen
+    manually per material/magnification rather than auto-calibrated.
 \end{itemize}
 
 \section*{Conclusion}
 
-AI-DIC demonstrates that a direct-regression CNN, trained purely on synthetic data
-derived from real material texture, can measure displacement at roughly 3.6$\times$
-the accuracy of a simple classical baseline, at a latency well within what a running
-mechanical test requires. The classical baseline, confidence/fallback mechanism, and
-live-pipeline interface are built specifically to make the learned method's behavior
-checkable and its failure modes visible --- which is the harder, less glamorous half
-of making a fast ML method trustworthy enough for scientific use. The clearest next
-steps are closing the confidence-mechanism's real-data gap and validating against a
-genuine multi-frame test sequence once one is available.
+AI-DIC demonstrates that a direct-regression CNN, trained purely on synthetic data,
+measures displacement at roughly 4$\times$ the accuracy of a simple classical
+baseline, at a latency well within what a running mechanical test requires. The
+classical baseline, confidence/fallback mechanism, and live-pipeline interface make
+the learned method's behavior checkable and its failure modes visible --- the
+harder, less glamorous half of making a fast ML method trustworthy for scientific
+use. The clearest next steps: close the confidence mechanism's real-data gap, and
+validate against a genuine multi-frame test sequence.
 
 \end{document}

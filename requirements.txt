@@ -1,24 +1,16 @@
-# Portable requirements for Windows, Linux and macOS.
-# Install from the repository root:
+# Portable requirements for Windows, Linux, and macOS.
+# Install from the repository root with: pip install -r requirements.txt
 #
-#     pip install -r requirements.txt
-#
-# This installs the local `aidic` package in editable mode (so your working
-# copy is what gets imported) plus the direct dependencies, pinned to the
-# versions the team has tested with. Transitive dependencies are left to pip
-# so each platform gets the right wheels.
-#
-# NVIDIA GPU: on Windows, `torch` from PyPI is a CPU-only build. Install a CUDA
-# build first, using the command from https://pytorch.org/get-started/locally/
-# (e.g. `pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cu126`),
-# then run `pip install -r requirements.txt`. On Linux, PyPI's torch already
-# includes CUDA; on macOS it includes Apple Silicon (MPS) support.
+# NVIDIA GPU: install the torch build matching your driver first, using the
+# command from https://pytorch.org/get-started/locally/ (for example CUDA 12.6:
+# pip install torch --index-url https://download.pytorch.org/whl/cu126).
 
 -e .
 
 numpy==2.5.5
 scipy==1.18.1
-torch==2.15.0
+# Leave torch unpinned so the hardware-specific build remains in place.
+torch
 matplotlib==3.11.2
 pillow==13.0.0
 tqdm==4.70.2

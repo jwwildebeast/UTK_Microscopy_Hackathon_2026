@@ -10,7 +10,7 @@ Source file: `assets/Mic_Hack03_2026.pdf`
 
 ## Problem Description Screenshot
 
-![Problem description screenshot](<assets/Screenshot 2026-12-15 at 6.56.56 PM.png>)
+![Problem description screenshot](assets/problem_description_screenshot.png)
 
 ## Full Task Description
 
@@ -35,7 +35,7 @@ Two methods, built and benchmarked side by side:
 1. **Classical FFT phase-correlation baseline** (`src/aidic/classical.py`) — a grid of independent per-point FFT cross-correlations (each patch's correlation is itself a vectorized FFT, but points are not batched together), with sub-pixel peak refinement. This is the speed/accuracy yardstick, and its per-point confidence also serves as a fallback signal for critical regions (cracks, pattern loss), as the task brief asks for. Because FFT phase correlation can only resolve displacement within `±subset/2` before it wraps around (aliases), `correlate_grid` rejects any `search` configuration that doesn't leave a safe margin under that bound, and flags any individual measurement that reaches the search window's edge as zero-confidence rather than reporting a plausible-looking wrong answer.
 2. **Learned displacement-regression CNN** (`src/aidic/model.py`) — a compact U-Net-style encoder-decoder, trained entirely on synthetic data (`src/aidic/synth.py` warps real crops of the reference images with known displacement fields, including occasional shear bands and crack-like discontinuities, plus noise/blur/brightness augmentation). This is the actual "ML/AI method" the challenge asks for; the classical baseline exists to prove it's both correct and competitive on speed. The final layer is bounded (`max_disp_px * tanh(raw_output)`), so the model is structurally incapable of extrapolating outside a physically plausible displacement range regardless of how unfamiliar the input looks (see **Known limitations**, finding 1).
 
-Strain fields are derived from the predicted displacement field by finite differences (`src/aidic/strain.py`), not predicted directly, since that is simpler and keeps the strain physically consistent with whichever displacement field produced it. Strain is dimensionless and scale-invariant, so it is computed directly from `u`, `v` in pixel units without rescaling by any physical calibration factor; `aidic.strain.to_microstrain` converts to µm/m (a pure ×1e6 unit scaling, independent of any pixel-size calibration) when that unit is wanted for display.
+By default, strain fields are derived from the predicted displacement field by finite differences (`src/aidic/strain.py`), since that is simpler and keeps the strain physically consistent with whichever displacement field produced it. `DisplacementNet` can also be trained with `predict_strain=True` to output strain directly alongside displacement from the same forward pass, trained against exact ground-truth strain computed from the synthetic displacement field; `pipeline.process_frame`'s `strain_source` parameter (`"derived"` default, or `"direct"` for a strain-capable model) picks between the two, and `benchmark.run_benchmark` reports both errors side by side for such a model (see `notebooks/03_benchmark_and_demo.ipynb`'s "Direct vs. derived strain" section). Strain is dimensionless and scale-invariant, so it is computed directly from `u`, `v` in pixel units without rescaling by any physical calibration factor; `aidic.strain.to_microstrain` converts to µm/m (a pure ×1e6 unit scaling, independent of any pixel-size calibration) when that unit is wanted for display.
 
 Beyond the two core methods, three more pieces close gaps against the task brief's full requirements (Sections 4/5/3.4 of the task description):
 
@@ -49,14 +49,14 @@ Beyond the two core methods, three more pieces close gaps against the task brief
 python3 -m venv .venv
 source .venv/bin/activate          # Windows (PowerShell): .venv\Scripts\Activate.ps1
 pip install -e .
-pytest -q
+pytest -q   # 120 tests, all unit-level (strain math, synthetic data, classical baseline, dataset, model, training smoke test, benchmark harness, confidence/fallback, live pipeline, device selection)
 ```
 
 Requires PyTorch. The code is hardware-agnostic: every function that takes a `device` argument (`train`, `run_benchmark`, `load_checkpoint`, `process_frame`, `run_live_pipeline`) defaults to `device="auto"`, which picks an NVIDIA GPU (`cuda`) if present, then an Apple Silicon GPU (`mps`), then the CPU (see `src/aidic/device.py`). You can also pass `"cuda"`, `"cuda:1"`, `"mps"` or `"cpu"` explicitly; if that backend isn't available, the code warns and uses the best one that is, so the same notebooks run unchanged on Windows, Linux and macOS. To force a backend without editing code, set the `AIDIC_DEVICE` environment variable (e.g. `AIDIC_DEVICE=cpu`). Checkpoints are saved with CPU tensors, so one trained on any backend loads on any other.
 
-**NVIDIA GPU on Windows/Linux:** a plain `pip install torch` on Windows installs a CPU-only build. To use the GPU, install a CUDA build of PyTorch first, using the command from the selector at <https://pytorch.org/get-started/locally/> (e.g. `pip install torch --index-url https://download.pytorch.org/whl/cu126`), then `pip install -e .`. Check with `python -c "from aidic.device import describe_device; print(describe_device())"`.
+**NVIDIA GPU on Windows/Linux:** install the CUDA build that matches your driver using the command from <https://pytorch.org/get-started/locally/> (e.g. `pip install torch --index-url https://download.pytorch.org/whl/cu126`), then install this project. Check with `python -c "from aidic.device import describe_device; print(describe_device())"`.
 
-If `import aidic` fails after a fresh shell despite `pip install -e .` having succeeded, re-run `pip install -e .` or pass an explicit `PYTHONPATH=<absolute path to src>` — the editable install's `.pth` file has been observed to intermittently stop being processed between separate shell invocations in sandboxed environments; this is an environment quirk, not a project bug.
+The trained checkpoint is not committed, so run `python scripts/run_training.py` once on a fresh clone before notebooks 03–05. If `import aidic` fails after a fresh shell despite `pip install -e .` having succeeded, re-run `pip install -e .` or pass an explicit `PYTHONPATH=<absolute path to src>` — the editable install's `.pth` file has been observed to intermittently stop being processed between separate shell invocations in sandboxed environments; this is an environment quirk, not a project bug.
 
 ## Reproducing
 
@@ -114,7 +114,7 @@ Beyond those seven:
 - No incremental/accumulated tracking across long image sequences yet (only single reference-vs-current pairs; the task's "previous result as initial guess" / large-deformation accumulation mode is not implemented). The data provided (2 reference/current pairs, not a time series) means this couldn't be validated against real multi-frame data even if built.
 - No region-of-interest (ROI) mask support, and no ingestion of the task brief's force/crosshead-displacement/timestamp CSV — both named as expected inputs (Section 4) but not part of the 4 images actually provided, so there was nothing to validate this against.
 - No dedicated crack segmentation — the confidence map may dip near high-residual regions (which includes cracks), but there is no explicit discontinuity-aware model.
-- No derived-strain-error benchmark metric: the benchmark table above reports displacement end-point error only, not a separate strain-field accuracy number, even though the task brief frames strain as a primary output. Out of scope for this baseline given the deadline; strain error could be added the same way as the displacement EPE, once ground-truth strain is derived from the synthetic `u`,`v` fields the same way the predicted strain is.
+- No classical-DIC strain-error benchmark row: `run_benchmark` reports direct-vs-derived strain RMSE for a `predict_strain=True` model (see above), but does not also upsample the sparse classical baseline's displacement to a dense field and score its derived strain against ground truth, so the three-way comparison (classical vs. CNN-derived vs. CNN-direct) the task brief implies is not complete.
 - The real-pair demos (notebooks 03 and 04) run on a single 512×512 center crop of each real image, not the full image via tiling. The model's receptive field and the benchmark are both validated at 256×256 patches; full-image tiling would need to handle patch-boundary stitching, which isn't implemented here.
 - A learned cost-volume / RAFT-or-PWC-Net-style optical-flow network would likely improve accuracy further; this baseline uses a simpler direct-regression CNN to get a complete, working pipeline built first.
 - No live microscope/testing-machine hardware integration — the pipeline runs on static image pairs (or lists of them) and reports per-image runtime, which stands in for "fast enough to keep up with a running test."

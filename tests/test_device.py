@@ -4,7 +4,13 @@ import pytest
 import torch
 
 import aidic.device as device_mod
-from aidic.device import available_devices, describe_device, get_device, synchronize
+from aidic.device import (
+    available_devices,
+    default_device,
+    describe_device,
+    get_device,
+    synchronize,
+)
 from aidic.model import DisplacementNet, load_checkpoint
 
 
@@ -23,6 +29,7 @@ def test_auto_prefers_cuda_then_mps_then_cpu(monkeypatch, cuda, mps, expected):
     _fake_hardware(monkeypatch, cuda=cuda, mps=mps)
     assert get_device("auto").type == expected
     assert get_device(None).type == expected
+    assert default_device() == expected
     assert available_devices()[-1] == "cpu"
 
 
@@ -52,7 +59,6 @@ def test_env_var_overrides_auto(monkeypatch):
     _fake_hardware(monkeypatch, cuda=True)
     monkeypatch.setenv("AIDIC_DEVICE", "cpu")
     assert get_device("auto").type == "cpu"
-    # an explicit request still wins over the env var
     assert get_device("cuda").type == "cuda"
 
 

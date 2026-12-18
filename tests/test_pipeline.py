@@ -166,3 +166,29 @@ def test_process_frame_preserves_dense_estimates_when_sparse_point_is_unmeasured
     assert not fb["valid_mask"].any() and not fb["fallback_mask"].any()
     assert np.isnan(fb["u"]).all()
     assert np.isfinite(result["u"]).all() and np.isfinite(result["strain"]["exx"]).all()
+
+
+def test_process_frame_strain_smoothing_reduces_strain_noise_but_not_displacement():
+    model = _tiny_model()
+    ref, cur = _tiny_images(size=128)
+    raw = process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3)
+    smooth = process_frame(model, "cpu", ref, cur, step=16, subset=16, search=3, strain_smoothing_px=6.0)
+    # displacement itself is reported unsmoothed
+    assert np.array_equal(raw["u"], smooth["u"]) and np.array_equal(raw["v"], smooth["v"])
+    assert smooth["strain"]["exx"].std() < raw["strain"]["exx"].std()
+    assert smooth["von_mises"].mean() < raw["von_mises"].mean()
+
+
+def test_run_live_pipeline_forwards_strain_smoothing(monkeypatch):
+    import aidic.pipeline as pipeline_mod
+    seen = []
+    orig = pipeline_mod.displacement_to_strain
+
+    def spy(u, v, *args, **kwargs):
+        seen.append(kwargs.get("smoothing_px"))
+        return orig(u, v, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline_mod, "displacement_to_strain", spy)
+    ref, cur = _tiny_images()
+    run_live_pipeline(_tiny_model(), "cpu", ref, [cur], step=16, subset=16, search=3, strain_smoothing_px=4.0)
+    assert seen == [4.0]

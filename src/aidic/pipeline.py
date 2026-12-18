@@ -35,6 +35,7 @@ def process_frame(
     subset: int = 64,
     search: int = 12,
     strain_source: StrainSource = "derived",
+    strain_smoothing_px: float = 0.0,
 ) -> dict:
     if strain_source not in ("direct", "derived"):
         raise ValueError(f"strain_source must be 'direct' or 'derived', got {strain_source!r}")
@@ -78,7 +79,7 @@ def process_frame(
             "exy": pred_strain[0, 2].numpy(),
         }
     else:
-        strain = displacement_to_strain(u, v)
+        strain = displacement_to_strain(u, v, smoothing_px=strain_smoothing_px)
     e1, e2 = principal_strains(strain["exx"], strain["eyy"], strain["exy"])
     von_mises = von_mises_strain(strain["exx"], strain["eyy"], strain["exy"])
     runtime_ms = (time.perf_counter() - start) * 1000.0
@@ -111,6 +112,7 @@ def run_live_pipeline(
     subset: int = 64,
     search: int = 12,
     strain_source: StrainSource = "derived",
+    strain_smoothing_px: float = 0.0,
 ) -> list[dict]:
     device = _resolve_device(model, device)  # resolve once, not per frame
     model.to(device)
@@ -127,6 +129,7 @@ def run_live_pipeline(
             subset=subset,
             search=search,
             strain_source=strain_source,
+            strain_smoothing_px=strain_smoothing_px,
         )
         result["frame_index"] = i
         results.append(result)

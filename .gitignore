@@ -35,13 +35,13 @@ dist/
 
 # Model artifacts / experiment outputs
 #checkpoints/
-runs/
-wandb/
-mlruns/
-*.pt
-*.pth
-*.ckpt
-*.onnx
+#runs/
+#wandb/
+#mlruns/
+#*.pt
+#*.pth
+#*.ckpt
+#*.onnx
 
 # LaTeX build artifacts
 report/*.aux
