@@ -4,8 +4,9 @@ import torch
 from aidic.classical import correlate_grid
 from aidic.dataset import SyntheticDICDataset
 from aidic.device import DeviceLike, get_device, synchronize
-from aidic.metrics import end_point_error, timed
+from aidic.metrics import end_point_error, rmse, timed
 from aidic.model import DisplacementNet
+from aidic.strain import displacement_to_strain
 
 
 def _forward_synced(model, inputs, device):
@@ -26,6 +27,7 @@ def run_benchmark(
     length_scale_px: float = 60.0,
 ) -> dict:
     device = get_device(device)
+    is_strain_model = getattr(model, "predict_strain", False)
     dataset = SyntheticDICDataset(
         reference_paths,
         patch_size=patch_size,
@@ -56,6 +58,7 @@ def run_benchmark(
 
     classical_epes, classical_ms = [], []
     learned_epes, learned_ms = [], []
+    direct_strain_errors, derived_strain_errors = [], []
 
     for i in range(n_samples):
         sample = dataset[i]
@@ -74,12 +77,28 @@ def run_benchmark(
         inputs = torch.cat([sample["I0"], sample["I1"]], dim=0).unsqueeze(0).to(device)
         with torch.no_grad():
             pred, pred_ms = timed(_forward_synced, model, inputs, device)
-        pred_u = pred[0, 0].cpu().numpy()
-        pred_v = pred[0, 1].cpu().numpy()
+        if is_strain_model:
+            pred_disp, pred_strain = pred
+        else:
+            pred_disp = pred
+        pred_u = pred_disp[0, 0].cpu().numpy()
+        pred_v = pred_disp[0, 1].cpu().numpy()
         learned_epes.append(end_point_error(pred_u, pred_v, gt_u, gt_v))
         learned_ms.append(pred_ms)
 
-    return {
+        if is_strain_model:
+            gt_strain = sample["strain"].numpy()
+            pred_strain_np = pred_strain[0].cpu().numpy()
+            derived = displacement_to_strain(pred_u, pred_v)
+            derived_strain_np = np.stack([derived["exx"], derived["eyy"], derived["exy"]])
+            direct_strain_errors.append(
+                float(np.mean([rmse(pred_strain_np[c], gt_strain[c]) for c in range(3)]))
+            )
+            derived_strain_errors.append(
+                float(np.mean([rmse(derived_strain_np[c], gt_strain[c]) for c in range(3)]))
+            )
+
+    result = {
         "classical": {
             "epe_px": float(np.mean(classical_epes)),
             "ms_per_image": float(np.mean(classical_ms)),
@@ -89,3 +108,9 @@ def run_benchmark(
             "ms_per_image": float(np.mean(learned_ms)),
         },
     }
+    if is_strain_model:
+        result["strain"] = {
+            "direct_rmse": float(np.mean(direct_strain_errors)),
+            "derived_rmse": float(np.mean(derived_strain_errors)),
+        }
+    return result

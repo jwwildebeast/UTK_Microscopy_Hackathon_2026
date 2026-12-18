@@ -31,6 +31,18 @@ def test_run_benchmark_forwards_displacement_params_to_dataset(monkeypatch):
     assert captured["max_disp_px"] == 30.0
     assert captured["length_scale_px"] == 80.0
 
+def test_run_benchmark_reports_strain_error_for_strain_model():
+    model = DisplacementNet(base_channels=8, predict_strain=True)
+    result = run_benchmark(model, REFS, n_samples=4, patch_size=64, device="cpu")
+    assert "strain" in result
+    assert result["strain"]["direct_rmse"] >= 0.0
+    assert result["strain"]["derived_rmse"] >= 0.0
+
+def test_run_benchmark_omits_strain_key_for_non_strain_model():
+    model = DisplacementNet(base_channels=8)
+    result = run_benchmark(model, REFS, n_samples=4, patch_size=64, device="cpu")
+    assert "strain" not in result
+
 def test_run_benchmark_scales_classical_search_with_max_disp_px(monkeypatch):
     captured = {}
     import aidic.benchmark as benchmark_mod
